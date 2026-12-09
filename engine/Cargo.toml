@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.0.1"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/khepri-video/khepri"
+repository = "https://github.com/stefanskiasan/khepri"
 rust-version = "1.87"
 
 [workspace.dependencies]
