@@ -37,19 +37,15 @@ struct PageState {
     errors: Vec<String>,
 }
 
-type FrameKey = (PathBuf, i64);
-
 struct Shared {
     root: PathBuf,
     verbose: bool,
     ffmpeg: Option<PathBuf>,
     pages: Mutex<HashMap<String, Arc<Mutex<PageState>>>>,
     blocked: Mutex<Vec<String>>,
-    /// Decoded video frames (PNG), bounded.
-    frames: Mutex<HashMap<FrameKey, Arc<Vec<u8>>>>,
+    /// Opened video sources (probed once, decoded in cached batches).
+    videos: Mutex<HashMap<PathBuf, Arc<khepri_encode::video::VideoSource>>>,
 }
-
-const FRAME_CACHE_ENTRIES: usize = 512;
 
 /// A running browser plus the dispatcher.
 pub(crate) struct Engine {
@@ -75,7 +71,7 @@ impl Engine {
             ffmpeg,
             pages: Mutex::default(),
             blocked: Mutex::default(),
-            frames: Mutex::default(),
+            videos: Mutex::default(),
         });
         let cdp = browser.cdp().clone();
         let sh = Arc::clone(&shared);
@@ -219,7 +215,7 @@ impl Page {
         self.check()?;
         let shot = self.session.call_with_timeout(
             "Page.captureScreenshot",
-            json!({ "format": "png", "fromSurface": true, "captureBeyondViewport": false, "optimizeForSpeed": false }),
+            json!({ "format": "png", "fromSurface": true, "captureBeyondViewport": false, "optimizeForSpeed": true }),
             FRAME_TIMEOUT,
         )?;
         B64.decode(shot["data"].as_str().unwrap_or_default())
@@ -484,31 +480,32 @@ fn serve_video_frame(session: &Session, shared: &Shared, id: &str, src: &str, se
         );
         return;
     };
-    #[allow(clippy::cast_possible_truncation)]
-    let key = (path.clone(), (seconds * 1_000_000.0).round() as i64);
-    if let Some(png) = lock(&shared.frames).get(&key).cloned() {
-        let _ = fulfill(session, id, 200, "image/png", &png);
-        return;
-    }
-    match khepri_encode::media::extract_frame(ffmpeg, &path, seconds) {
-        Ok(khepri_encode::media::Frame::Png(png)) => {
-            let png = Arc::new(png);
-            {
-                let mut cache = lock(&shared.frames);
-                if cache.len() >= FRAME_CACHE_ENTRIES {
-                    cache.clear();
-                }
-                cache.insert(key, Arc::clone(&png));
+    let source = {
+        let mut videos = lock(&shared.videos);
+        if let Some(v) = videos.get(&path) {
+            Ok(Arc::clone(v))
+        } else {
+            let opened = khepri_encode::video::find_ffprobe(ffmpeg)
+                .ok_or_else(|| "ffprobe not found (it ships with FFmpeg)".to_owned())
+                .and_then(|probe| {
+                    khepri_encode::video::VideoSource::open(ffmpeg, &probe, &path)
+                        .map_err(|e| e.to_string())
+                })
+                .map(Arc::new);
+            if let Ok(v) = &opened {
+                videos.insert(path.clone(), Arc::clone(v));
             }
-            let _ = fulfill(session, id, 200, "image/png", &png);
+            opened
         }
+    };
+    let result = source.and_then(|v| v.frame_at(seconds).map_err(|e| e.to_string()));
+    let _ = match result {
+        Ok(khepri_encode::media::Frame::Png(png)) => fulfill(session, id, 200, "image/png", &png),
         Ok(khepri_encode::media::Frame::PastEnd) => {
-            let _ = fulfill(session, id, 410, "text/plain", b"past the end of the video");
+            fulfill(session, id, 410, "text/plain", b"past the end of the video")
         }
-        Err(e) => {
-            let _ = fulfill(session, id, 500, "text/plain", e.to_string().as_bytes());
-        }
-    }
+        Err(e) => fulfill(session, id, 500, "text/plain", e.as_bytes()),
+    };
 }
 
 fn not_found(session: &Session, id: &str) -> Result<Value, CdpError> {

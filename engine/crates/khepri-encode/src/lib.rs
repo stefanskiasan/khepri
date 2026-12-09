@@ -5,6 +5,7 @@
 //! the BT.709 matrix (not FFmpeg's BT.601 default) and tagged accordingly.
 
 pub mod media;
+pub mod video;
 
 use khepri_time::FrameRate;
 use std::fmt;
