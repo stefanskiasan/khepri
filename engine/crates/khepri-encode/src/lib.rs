@@ -70,6 +70,60 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 pub enum Codec {
     /// H.264 in MP4, yuv420p, BT.709 — plays everywhere.
     H264,
+    /// ProRes 4444 in MOV, 10-bit with alpha — for editing and compositing.
+    ProRes4444,
+    /// VP9 in WebM, with alpha — transparent video for the web.
+    Vp9,
+    /// Animated GIF with a per-video optimized palette.
+    Gif,
+}
+
+impl Codec {
+    /// Parses a CLI name (`mp4`, `prores`, `webm`, `gif`).
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "mp4" | "h264" => Some(Self::H264),
+            "mov" | "prores" | "prores4444" => Some(Self::ProRes4444),
+            "webm" | "vp9" => Some(Self::Vp9),
+            "gif" => Some(Self::Gif),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn supports_alpha(self) -> bool {
+        !matches!(self, Self::H264)
+    }
+
+    /// Audio codec for this container, if it carries audio.
+    #[must_use]
+    pub fn audio_codec(self) -> Option<&'static str> {
+        match self {
+            Self::H264 | Self::ProRes4444 => Some("aac"),
+            Self::Vp9 => Some("libopus"),
+            Self::Gif => None,
+        }
+    }
+
+    #[must_use]
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::H264 => "mp4",
+            Self::ProRes4444 => "mov",
+            Self::Vp9 => "webm",
+            Self::Gif => "gif",
+        }
+    }
+}
+
+/// How frames are fed to FFmpeg.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// Concatenated PNG files (lossless, compressed).
+    Png,
+    /// Raw 8-bit RGBA frames of a fixed size (used after motion blur).
+    Rgba { width: u32, height: u32 },
 }
 
 #[derive(Debug, Clone)]
@@ -79,60 +133,116 @@ pub struct EncodeOptions {
     pub codec: Codec,
     /// Constant rate factor (lower = better). 18 is visually lossless.
     pub crf: u8,
+    pub input: Input,
+}
+
+const BT709_TAGS: [&str; 8] = [
+    "-color_primaries",
+    "bt709",
+    "-color_trc",
+    "bt709",
+    "-colorspace",
+    "bt709",
+    "-color_range",
+    "tv",
+];
+
+fn to_bt709(pix_fmt: &str) -> String {
+    format!(
+        "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format={pix_fmt},\
+         setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    )
 }
 
 /// Builds FFmpeg arguments (separate for testability).
 #[must_use]
 pub fn ffmpeg_args(opts: &EncodeOptions) -> Vec<String> {
     let r = opts.fps.as_rational();
-    let mut a: Vec<String> = vec![
-        "-hide_banner".into(),
-        "-loglevel".into(),
-        "error".into(),
-        "-protocol_whitelist".into(),
-        "pipe,file".into(),
-        "-f".into(),
-        "image2pipe".into(),
+    let mut a: Vec<String> = [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-protocol_whitelist",
+        "pipe,file",
+    ]
+    .map(String::from)
+    .to_vec();
+    match opts.input {
+        Input::Png => a.extend(["-f", "image2pipe", "-c:v", "png"].map(String::from)),
+        Input::Rgba { width, height } => {
+            a.extend(["-f", "rawvideo", "-pix_fmt", "rgba", "-s"].map(String::from));
+            a.push(format!("{width}x{height}"));
+        }
+    }
+    a.extend([
         "-framerate".into(),
         format!("{}/{}", r.numer(), r.denom()),
-        "-c:v".into(),
-        "png".into(),
         "-i".into(),
         "pipe:0".into(),
-    ];
+    ]);
+    let crf = opts.crf.to_string();
+    let mut push = |items: &[&str]| a.extend(items.iter().map(|s| (*s).to_owned()));
     match opts.codec {
-        Codec::H264 => a.extend(
-            [
+        Codec::H264 => {
+            push(&[
                 "-vf",
-                "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,\
-                 setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+                &to_bt709("yuv420p"),
                 "-c:v",
                 "libx264",
                 "-preset",
                 "medium",
                 "-crf",
-            ]
-            .map(String::from)
-            .into_iter()
-            .chain([opts.crf.to_string()])
-            .chain(
-                [
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-color_primaries",
-                    "bt709",
-                    "-color_trc",
-                    "bt709",
-                    "-colorspace",
-                    "bt709",
-                    "-color_range",
-                    "tv",
-                    "-movflags",
-                    "+faststart",
-                ]
-                .map(String::from),
-            ),
-        ),
+                &crf,
+                "-pix_fmt",
+                "yuv420p",
+            ]);
+            push(&BT709_TAGS);
+            push(&["-movflags", "+faststart"]);
+        }
+        Codec::ProRes4444 => {
+            push(&[
+                "-vf",
+                &to_bt709("yuva444p10le"),
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "4444",
+                "-vendor",
+                "apl0",
+                "-pix_fmt",
+                "yuva444p10le",
+            ]);
+            push(&BT709_TAGS);
+        }
+        Codec::Vp9 => {
+            push(&[
+                "-vf",
+                &to_bt709("yuva420p"),
+                "-c:v",
+                "libvpx-vp9",
+                "-crf",
+                &crf,
+                "-b:v",
+                "0",
+                "-row-mt",
+                "1",
+                "-deadline",
+                "good",
+                "-cpu-used",
+                "2",
+                "-pix_fmt",
+                "yuva420p",
+            ]);
+            push(&BT709_TAGS);
+        }
+        Codec::Gif => {
+            push(&[
+                "-vf",
+                "split[a][b];[a]palettegen=stats_mode=full:reserve_transparent=1[p];[b][p]paletteuse=dither=sierra2_4a:alpha_threshold=128",
+                "-loop",
+                "0",
+            ]);
+        }
     }
     a.push("-y".into());
     // `file:` prefix: a path starting with `-` can never be read as an option.
@@ -185,16 +295,16 @@ impl Encoder {
         })
     }
 
-    /// Appends one PNG-encoded frame.
+    /// Appends one frame (PNG bytes or raw RGBA, matching [`Input`]).
     ///
     /// # Errors
     /// Fails if FFmpeg exited (call [`Encoder::finish`] for its message).
-    pub fn push_png(&mut self, png: &[u8]) -> Result<(), EncodeError> {
+    pub fn push_frame(&mut self, frame: &[u8]) -> Result<(), EncodeError> {
         let stdin = self
             .stdin
             .as_mut()
             .ok_or_else(|| EncodeError::Io(std::io::Error::other("encoder already finished")))?;
-        stdin.write_all(png)?;
+        stdin.write_all(frame)?;
         self.frames += 1;
         Ok(())
     }
@@ -245,6 +355,7 @@ mod tests {
             fps: FrameRate::ntsc_30(),
             codec: Codec::H264,
             crf: 18,
+            input: Input::Png,
         });
         let s = a.join(" ");
         assert!(s.contains("-protocol_whitelist pipe,file"));
@@ -253,5 +364,35 @@ mod tests {
         assert!(s.contains("setparams=color_primaries=bt709"));
         assert!(s.contains("-colorspace bt709"));
         assert!(s.ends_with("-y file:out.mp4"));
+    }
+
+    #[test]
+    fn alpha_formats_keep_alpha_and_raw_input_has_a_size() {
+        let opts = |codec| EncodeOptions {
+            output: "o".into(),
+            fps: FrameRate::new(30, 1).unwrap(),
+            codec,
+            crf: 20,
+            input: Input::Rgba {
+                width: 640,
+                height: 360,
+            },
+        };
+        let prores = ffmpeg_args(&opts(Codec::ProRes4444)).join(" ");
+        assert!(prores.contains("-f rawvideo -pix_fmt rgba -s 640x360"));
+        assert!(prores.contains("-profile:v 4444") && prores.contains("yuva444p10le"));
+        assert!(
+            ffmpeg_args(&opts(Codec::Vp9))
+                .join(" ")
+                .contains("-pix_fmt yuva420p")
+        );
+        assert!(
+            ffmpeg_args(&opts(Codec::Gif))
+                .join(" ")
+                .contains("palettegen")
+        );
+        assert!(!Codec::H264.supports_alpha() && Codec::Vp9.supports_alpha());
+        assert_eq!(Codec::parse("ProRes"), Some(Codec::ProRes4444));
+        assert_eq!(Codec::Gif.audio_codec(), None);
     }
 }

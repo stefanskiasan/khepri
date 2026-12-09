@@ -13,13 +13,16 @@
 //! The engine injects `window.__khepriProps` and the virtual clock
 //! (`clock.js`) before any page script runs.
 
+mod blend;
 mod page;
 pub mod serve;
 
 pub use page::Meta;
+use page::PageConfig;
 
 use khepri_cdp::CdpError;
-use khepri_encode::{Codec, EncodeOptions, Encoder};
+pub use khepri_encode::Codec;
+use khepri_encode::{EncodeOptions, Encoder, Input};
 use page::Engine;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -79,6 +82,37 @@ pub struct Source {
     pub verbose: bool,
     /// Needed to decode video frames for the page.
     pub ffmpeg: Option<PathBuf>,
+    /// Which of the composition's sizes to render (label like "9:16" or index).
+    pub size: Option<String>,
+    /// Render on a transparent background (alpha formats only).
+    pub transparent: bool,
+}
+
+impl Source {
+    fn page_config(&self) -> PageConfig {
+        PageConfig {
+            props: self.props.clone().unwrap_or(Value::Null),
+            seed: self.seed.clone(),
+            size: self.size.clone(),
+            transparent: self.transparent,
+        }
+    }
+}
+
+/// What `render` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputFormat {
+    Video(Codec),
+    /// A directory of lossless PNG frames (plus `audio.wav` if there is audio).
+    PngSequence,
+}
+
+/// Temporal supersampling: `samples` sub-frames across the open shutter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionBlur {
+    pub samples: u32,
+    /// Shutter angle in degrees (180 = film look, 360 = maximum blur).
+    pub shutter: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +127,8 @@ pub struct RenderOptions {
     pub concurrency: usize,
     /// Loudness normalization target (None: keep the mix as is).
     pub loudness: Option<khepri_audio::Target>,
+    pub format: OutputFormat,
+    pub motion_blur: Option<MotionBlur>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +148,9 @@ pub struct AudioReport {
     pub measured_lufs: Option<f64>,
     /// Target it was normalized to (LUFS), if any.
     pub target_lufs: Option<f64>,
+    /// Where the audio went if not into the video (e.g. `audio.wav`), or
+    /// why it was dropped.
+    pub note: Option<String>,
 }
 
 /// A sensible default: half the cores, 1..=8.
@@ -193,17 +232,69 @@ fn sibling(output: &Path, suffix: &str) -> PathBuf {
     output.with_file_name(format!(".{name}.{suffix}"))
 }
 
-/// Captures `range` with all pages (round-robin) and feeds the encoder in
+/// Where finished frames go.
+enum Sink {
+    Video(Encoder),
+    Pngs { dir: PathBuf, raw: bool },
+}
+
+impl Sink {
+    fn push(&mut self, frame: &[u8], index: u64, size: (u32, u32)) -> Result<(), RenderError> {
+        match self {
+            Self::Video(enc) => Ok(enc.push_frame(frame)?),
+            Self::Pngs { dir, raw } => {
+                let png = if *raw {
+                    blend::encode_png(&blend::Rgba {
+                        width: size.0,
+                        height: size.1,
+                        data: frame.to_vec(),
+                    })
+                    .map_err(RenderError::Browser)?
+                } else {
+                    frame.to_vec()
+                };
+                std::fs::write(dir.join(format!("frame-{index:06}.png")), png)
+                    .map_err(|e| RenderError::Browser(format!("cannot write frame: {e}")))
+            }
+        }
+    }
+}
+
+/// One output frame: a PNG, or (with motion blur) raw RGBA averaged from
+/// sub-frames spread evenly across the open shutter.
+fn produce(
+    page: &page::Page,
+    frame: u64,
+    blur: Option<MotionBlur>,
+) -> Result<Vec<u8>, RenderError> {
+    let Some(b) = blur else {
+        return page.capture(frame, 0.0);
+    };
+    let mut acc: Option<blend::Accumulator> = None;
+    for k in 0..b.samples {
+        let sub = (f64::from(k) + 0.5) / f64::from(b.samples) * (b.shutter / 360.0);
+        let img = blend::decode_png(&page.capture(frame, sub)?).map_err(RenderError::Browser)?;
+        let a = acc.get_or_insert_with(|| blend::Accumulator::new(img.width, img.height));
+        a.add(&img).map_err(RenderError::Browser)?;
+    }
+    Ok(acc.map(|a| a.finish().data).unwrap_or_default())
+}
+
+/// Captures `range` with all pages (round-robin) and feeds the sink in
 /// order. Bounded channels keep memory flat; dropping the receivers on an
 /// early return unblocks the workers.
 fn capture_frames(
     pages: &[page::Page],
     range: &Range<u64>,
-    encoder: &mut Encoder,
+    blur: Option<MotionBlur>,
+    sink: &mut Sink,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<(), RenderError> {
     let n = pages.len();
     let total = range.end - range.start;
+    let size = pages
+        .first()
+        .map_or((0, 0), |p| (p.meta().width, p.meta().height));
     std::thread::scope(|s| {
         let mut receivers = Vec::with_capacity(n);
         for (w, page) in pages.iter().enumerate() {
@@ -212,7 +303,7 @@ fn capture_frames(
             let frames = range.clone().skip(w).step_by(n);
             s.spawn(move || {
                 for frame in frames {
-                    let shot = page.capture(frame);
+                    let shot = produce(page, frame, blur);
                     let failed = shot.is_err();
                     if tx.send(shot).is_err() || failed {
                         break;
@@ -220,22 +311,23 @@ fn capture_frames(
                 }
             });
         }
-        let mut collect = move |encoder: &mut Encoder| -> Result<(), RenderError> {
+        let mut collect = move |sink: &mut Sink| -> Result<(), RenderError> {
             for i in 0..total {
                 let rx = &receivers[usize::try_from(i).unwrap_or(0) % n];
-                let png = rx
+                let frame = rx
                     .recv()
                     .map_err(|_| RenderError::Browser("a render worker stopped".into()))??;
-                encoder.push_png(&png)?;
+                sink.push(&frame, range.start + i, size)?;
                 progress(i + 1, total);
             }
             Ok(())
         };
-        collect(encoder)
+        collect(sink)
     })
 }
 
-/// Mixes and muxes audio (or just moves the silent video into place).
+/// Mixes audio and puts it where the format allows: muxed into the video,
+/// next to a PNG sequence as `audio.wav`, or dropped (GIF).
 fn finish_audio(
     opts: &RenderOptions,
     clips: &[khepri_audio::Clip],
@@ -243,10 +335,25 @@ fn finish_audio(
     video_tmp: &Path,
     audio_tmp: &Path,
 ) -> Result<Option<AudioReport>, RenderError> {
+    let place_video = || -> Result<(), RenderError> {
+        if let OutputFormat::Video(_) = opts.format {
+            std::fs::rename(video_tmp, &opts.output)
+                .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
+        }
+        Ok(())
+    };
     if clips.is_empty() {
-        std::fs::rename(video_tmp, &opts.output)
-            .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
+        place_video()?;
         return Ok(None);
+    }
+    if opts.format == OutputFormat::Video(Codec::Gif) {
+        place_video()?;
+        return Ok(Some(AudioReport {
+            clips: clips.len(),
+            measured_lufs: None,
+            target_lufs: None,
+            note: Some("GIF has no audio track; audio was not rendered".into()),
+        }));
     }
     khepri_audio::mix(&opts.ffmpeg, clips, seconds, audio_tmp)?;
     let measured = match opts.loudness {
@@ -256,22 +363,93 @@ fn finish_audio(
     let filter = measured
         .zip(opts.loudness)
         .map(|(m, t)| khepri_audio::normalize_filter(&m, t));
-    khepri_encode::media::mux_audio(
-        &opts.ffmpeg,
-        video_tmp,
-        audio_tmp,
-        filter.as_deref(),
-        seconds,
-        &opts.output,
-    )?;
+    let note = match opts.format {
+        OutputFormat::Video(codec) => {
+            khepri_encode::media::mux_audio(
+                &opts.ffmpeg,
+                video_tmp,
+                audio_tmp,
+                filter.as_deref(),
+                seconds,
+                codec,
+                &opts.output,
+            )?;
+            None
+        }
+        OutputFormat::PngSequence => {
+            let wav = opts.output.join("audio.wav");
+            khepri_audio::write_wav(&opts.ffmpeg, audio_tmp, filter.as_deref(), seconds, &wav)?;
+            Some(format!("audio written to {}", wav.display()))
+        }
+    };
     Ok(Some(AudioReport {
         clips: clips.len(),
         measured_lufs: measured.map(|m| m.integrated),
         target_lufs: filter.and(opts.loudness).map(|t| t.lufs),
+        note,
     }))
 }
 
-/// Renders to a video file. `progress` gets (done, total).
+fn validate_format(opts: &RenderOptions) -> Result<(), RenderError> {
+    if opts.source.transparent {
+        if let OutputFormat::Video(codec) = opts.format {
+            if !codec.supports_alpha() {
+                return Err(RenderError::Invalid(
+                    "--transparent needs a format with alpha: --format prores, webm, gif or png"
+                        .into(),
+                ));
+            }
+        }
+    }
+    if let Some(b) = opts.motion_blur {
+        let valid = (1..=64).contains(&b.samples) && b.shutter > 0.0 && b.shutter <= 360.0;
+        if !valid {
+            return Err(RenderError::Invalid(
+                "motion blur needs 1-64 samples and a shutter angle in (0, 360]".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn open_sink(
+    opts: &RenderOptions,
+    meta: &Meta,
+    video_tmp: &Path,
+    created_dir: &mut bool,
+) -> Result<Sink, RenderError> {
+    Ok(match opts.format {
+        OutputFormat::Video(codec) => Sink::Video(Encoder::spawn(
+            &opts.ffmpeg,
+            &EncodeOptions {
+                output: video_tmp.to_path_buf(),
+                fps: meta.fps,
+                codec,
+                crf: opts.crf,
+                input: if opts.motion_blur.is_some() {
+                    Input::Rgba {
+                        width: meta.width,
+                        height: meta.height,
+                    }
+                } else {
+                    Input::Png
+                },
+            },
+        )?),
+        OutputFormat::PngSequence => {
+            *created_dir = !opts.output.exists();
+            std::fs::create_dir_all(&opts.output).map_err(|e| {
+                RenderError::Browser(format!("cannot create {}: {e}", opts.output.display()))
+            })?;
+            Sink::Pngs {
+                dir: opts.output.clone(),
+                raw: opts.motion_blur.is_some(),
+            }
+        }
+    })
+}
+
+/// Renders a composition. `progress` gets (done, total).
 ///
 /// Frames are assigned round-robin to `concurrency` pages and re-ordered
 /// through bounded channels, so memory stays flat for long videos. Audio
@@ -284,6 +462,7 @@ pub fn render(
     opts: &RenderOptions,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<RenderReport, RenderError> {
+    validate_format(opts)?;
     let started = Instant::now();
     let src = &opts.source;
     let root = bundle_root(&src.bundle)?;
@@ -293,12 +472,17 @@ pub fn render(
         src.verbose,
         Some(opts.ffmpeg.clone()),
     )?;
-    let props = src.props.clone().unwrap_or(Value::Null);
-    let video_tmp = sibling(&opts.output, "video.mp4");
+    let config = src.page_config();
+    let ext = match opts.format {
+        OutputFormat::Video(c) => c.extension(),
+        OutputFormat::PngSequence => "none",
+    };
+    let video_tmp = sibling(&opts.output, &format!("video.{ext}"));
     let audio_tmp = sibling(&opts.output, "audio.wav");
+    let mut created_dir = false;
 
     let result = (|| {
-        let first = engine.open_page(&props, &src.seed)?;
+        let first = engine.open_page(&config)?;
         let meta = first.meta().clone();
         let range = opts.frames.clone().unwrap_or(0..meta.duration_in_frames);
         check_range(&range, &meta)?;
@@ -309,33 +493,29 @@ pub fn render(
 
         let mut pages = vec![first];
         for _ in 1..n {
-            pages.push(engine.open_page(&props, &src.seed)?);
+            pages.push(engine.open_page(&config)?);
         }
 
-        let mut encoder = Encoder::spawn(
-            &opts.ffmpeg,
-            &EncodeOptions {
-                output: video_tmp.clone(),
-                fps: meta.fps,
-                codec: Codec::H264,
-                crf: opts.crf,
-            },
-        )?;
+        let mut sink = open_sink(opts, &meta, &video_tmp, &mut created_dir)?;
 
-        let outcome = capture_frames(&pages, &range, &mut encoder, &mut progress);
-        match outcome {
-            Ok(()) => encoder.finish()?,
-            Err(RenderError::Encode(e)) => {
-                // FFmpeg died: surface its own message if it has one.
-                return Err(match encoder.finish() {
-                    Err(enc) => enc.into(),
-                    Ok(()) => e.into(),
-                });
+        let outcome = capture_frames(&pages, &range, opts.motion_blur, &mut sink, &mut progress);
+        if let Sink::Video(encoder) = sink {
+            match outcome {
+                Ok(()) => encoder.finish()?,
+                Err(RenderError::Encode(e)) => {
+                    // FFmpeg died: surface its own message if it has one.
+                    return Err(match encoder.finish() {
+                        Err(enc) => enc.into(),
+                        Ok(()) => e.into(),
+                    });
+                }
+                Err(e) => {
+                    encoder.abort();
+                    return Err(e);
+                }
             }
-            Err(e) => {
-                encoder.abort();
-                return Err(e);
-            }
+        } else {
+            outcome?;
         }
 
         // Audio: every page saw some frames, so union what they declared.
@@ -365,10 +545,32 @@ pub fn render(
             audio,
         }),
         Err(e) => {
-            let _ = std::fs::remove_file(&opts.output);
+            match opts.format {
+                OutputFormat::Video(_) => {
+                    let _ = std::fs::remove_file(&opts.output);
+                }
+                OutputFormat::PngSequence if created_dir => {
+                    let _ = std::fs::remove_dir_all(&opts.output);
+                }
+                OutputFormat::PngSequence => {}
+            }
             Err(e)
         }
     }
+}
+
+/// Loads the composition once and returns its metadata (incl. all sizes).
+///
+/// # Errors
+/// Browser or page failures.
+pub fn probe(src: &Source) -> Result<Meta, RenderError> {
+    let root = bundle_root(&src.bundle)?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
+    let meta = engine
+        .open_page(&src.page_config())
+        .map(|p| p.meta().clone());
+    engine.close();
+    meta
 }
 
 #[derive(Debug, Clone)]
@@ -427,21 +629,20 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let started = Instant::now();
     let src = &opts.source;
     let root = bundle_root(&src.bundle)?;
-    let props = src.props.clone().unwrap_or(Value::Null);
 
     // Pass A: ascending, then repeat the first frame.
     let engine = Engine::start(&src.chrome, root.clone(), src.verbose, src.ffmpeg.clone())?;
     let pass_a = (|| {
-        let page = engine.open_page(&props, &src.seed)?;
+        let page = engine.open_page(&src.page_config())?;
         let meta = page.meta().clone();
         let range = opts.frames.clone().unwrap_or(0..meta.duration_in_frames);
         check_range(&range, &meta)?;
         let frames = sample_frames(&range, opts.samples);
         let mut shots = Vec::with_capacity(frames.len());
         for &f in &frames {
-            shots.push(page.capture(f)?);
+            shots.push(page.capture(f, 0.0)?);
         }
-        let repeat = page.capture(frames[0])?;
+        let repeat = page.capture(frames[0], 0.0)?;
         Ok::<_, RenderError>((meta, frames, shots, repeat))
     })();
     engine.close();
@@ -450,10 +651,10 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     // Pass B: a fresh browser, descending order.
     let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
     let pass_b = (|| {
-        let page = engine.open_page(&props, &src.seed)?;
+        let page = engine.open_page(&src.page_config())?;
         let mut shots = vec![Vec::new(); frames.len()];
         for (i, &f) in frames.iter().enumerate().rev() {
-            shots[i] = page.capture(f)?;
+            shots[i] = page.capture(f, 0.0)?;
         }
         Ok::<_, RenderError>(shots)
     })();

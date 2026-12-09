@@ -32,6 +32,19 @@ pub struct Meta {
     pub duration_in_frames: u64,
     pub width: u32,
     pub height: u32,
+    /// All sizes the composition offers (labels like "16:9" or "1080x1920").
+    pub sizes: Vec<String>,
+}
+
+/// Per-page render settings.
+#[derive(Debug, Clone, Default)]
+pub struct PageConfig {
+    pub props: Value,
+    pub seed: String,
+    /// Which of the composition's sizes to render (label or index).
+    pub size: Option<String>,
+    /// Transparent page background (for alpha formats).
+    pub transparent: bool,
 }
 
 #[derive(Default)]
@@ -85,7 +98,7 @@ impl Engine {
     }
 
     /// Opens a page, loads the bundle, waits until ready and starts film time.
-    pub fn open_page(&self, props: &Value, seed: &str) -> Result<Page, RenderError> {
+    pub fn open_page(&self, config: &PageConfig) -> Result<Page, RenderError> {
         let cdp = self.browser.cdp();
         let target = cdp.call(
             "Target.createTarget",
@@ -110,7 +123,7 @@ impl Engine {
             state,
             meta: None,
         };
-        page.load(props, seed)
+        page.load(config)
     }
 
     pub fn blocked(&self) -> Vec<String> {
@@ -133,7 +146,8 @@ impl Page {
         self.meta.as_ref().expect("page is loaded")
     }
 
-    fn load(mut self, props: &Value, seed: &str) -> Result<Self, RenderError> {
+    fn load(mut self, config: &PageConfig) -> Result<Self, RenderError> {
+        let (props, seed) = (&config.props, config.seed.as_str());
         let s = &self.session;
         // Every request goes through us; nothing reaches the network.
         s.call(
@@ -153,10 +167,10 @@ impl Page {
             json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
         )?;
 
-        let config = json!({ "seed": seed }).to_string();
+        let clock_config = json!({ "seed": seed }).to_string();
         s.call(
             "Page.addScriptToEvaluateOnNewDocument",
-            json!({ "source": CLOCK_JS.replace("__KHEPRI_CONFIG__", &config) }),
+            json!({ "source": CLOCK_JS.replace("__KHEPRI_CONFIG__", &clock_config) }),
         )?;
         let props_literal =
             serde_json::to_string(&props.to_string()).unwrap_or_else(|_| "\"null\"".into());
@@ -167,6 +181,19 @@ impl Page {
             )}),
         )?;
 
+        if let Some(size) = &config.size {
+            let literal = serde_json::to_string(size).unwrap_or_else(|_| "null".into());
+            s.call(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": format!("Object.defineProperty(window, '__khepriSize', {{ value: {literal}, configurable: false, writable: false }});") }),
+            )?;
+        }
+        if config.transparent {
+            s.call(
+                "Emulation.setDefaultBackgroundColorOverride",
+                json!({ "color": { "r": 0, "g": 0, "b": 0, "a": 0 } }),
+            )?;
+        }
         s.call(
             "Page.navigate",
             json!({ "url": format!("{}/index.html", serve::ORIGIN) }),
@@ -201,19 +228,22 @@ impl Page {
         parse_meta(&meta?)
     }
 
-    /// Seeks to `frame` on the virtual clock and captures a lossless PNG.
-    pub fn capture(&self, frame: u64) -> Result<Vec<u8>, RenderError> {
+    /// Seeks to `frame` (+ `sub`, a fraction of a frame in [0, 1) used for
+    /// motion blur) on the virtual clock and captures a lossless PNG.
+    pub fn capture(&self, frame: u64, sub: f64) -> Result<Vec<u8>, RenderError> {
         let meta = self.meta();
-        let ms = meta
+        let base = meta
             .fps
             .time_of(i64::try_from(frame).unwrap_or(i64::MAX), Rational::ZERO)
             .map_err(|e| RenderError::Invalid(e.to_string()))?
-            .to_f64()
-            * 1000.0;
-        self.evaluate(
-            &format!("window.__khepriClock.frame({ms:?}, {frame})"),
-            FRAME_TIMEOUT,
-        )?;
+            .to_f64();
+        let ms = (base + sub / meta.fps.as_rational().to_f64()) * 1000.0;
+        let expr = if sub == 0.0 {
+            format!("window.__khepriClock.frame({ms:?}, {frame})")
+        } else {
+            format!("window.__khepriClock.frame({ms:?}, {frame}, {sub:?})")
+        };
+        self.evaluate(&expr, FRAME_TIMEOUT)?;
         self.check()?;
         let shot = self.session.call_with_timeout(
             "Page.captureScreenshot",
@@ -275,6 +305,15 @@ pub(crate) fn parse_meta(v: &Value) -> Result<Meta, RenderError> {
             .ok_or_else(|| bad("durationInFrames"))?,
         width: dim("width")?,
         height: dim("height")?,
+        sizes: v["sizes"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 

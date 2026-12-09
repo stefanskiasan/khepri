@@ -11,6 +11,8 @@ import {
   audioClips,
   holdsSettled,
   withHold,
+  pickSize,
+  sizeLabel,
   PAGE_PROTOCOL,
   Rational,
   resolveProps,
@@ -34,7 +36,9 @@ export interface FrameContext<Props, State> extends Env<Props> {
   readonly state: State;
   /** Integer frame index. */
   readonly frame: number;
-  /** Exact time of this frame in seconds. */
+  /** Fraction of a frame (0 ≤ s < 1); non-zero only for motion-blur samples. */
+  readonly subframe: number;
+  /** Exact time of this frame (+ subframe) in seconds. */
   readonly time: Rational;
   /** `time` as a float, for animation math. */
   readonly seconds: number;
@@ -59,8 +63,9 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
   options: MountOptions<StandardSchemaV1.InferOutput<S>, State>,
 ): KhepriPage {
   type Props = StandardSchemaV1.InferOutput<S>;
-  const sizeSpec = comp.sizes[options.sizeIndex ?? 0];
-  if (!sizeSpec) throw new RangeError(`composition "${comp.id}" has no size #${options.sizeIndex}`);
+  const sizeIndex = options.sizeIndex ?? pickSize(comp.sizes, window.__khepriSize);
+  const sizeSpec = comp.sizes[sizeIndex];
+  if (!sizeSpec) throw new RangeError(`composition "${comp.id}" has no size #${sizeIndex}`);
   const { width, height } = resolveSize(sizeSpec);
 
   const root = options.root ?? document.createElement('div');
@@ -103,21 +108,24 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
       durationInFrames: comp.durationInFrames,
       width,
       height,
+      sizes: comp.sizes.map(sizeLabel),
     }),
     ready,
     get audio() {
       return audioClips().map((c) => ({ ...c, src: new URL(c.src, location.href).href }));
     },
-    async seek(frame: number) {
+    async seek(frame: number, subframe = 0) {
       await ready;
       if (!Number.isSafeInteger(frame) || frame < 0 || frame >= comp.durationInFrames) {
         throw new RangeError(`frame ${frame} is outside 0..${comp.durationInFrames - 1}`);
       }
-      const time = comp.fps.timeOf(frame);
+      if (!(subframe >= 0 && subframe < 1)) throw new RangeError(`subframe ${subframe} must be in [0, 1)`);
+      const time = comp.fps.timeOf(frame, new Rational(Math.round(subframe * 1_000_000), 1_000_000));
       await options.render({
         ...env!,
         state,
         frame,
+        subframe,
         time,
         seconds: time.toNumber(),
         progress: frame / last,

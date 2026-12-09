@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CompositionError, defineComposition, resolveProps, resolveSize, type StandardSchemaV1 } from '../src/index.ts';
+import { CompositionError, defineComposition, pickSize, resolveProps, resolveSize, sizeLabel, type StandardSchemaV1 } from '../src/index.ts';
 
 /** Tiny hand-written Standard Schema so the test needs no dependency. */
 const titleSchema: StandardSchemaV1<{ title: string }> = {
@@ -52,4 +52,16 @@ test('resolves aspect presets to even pixel sizes', () => {
   assert.deepEqual(resolveSize('4:5'), { width: 1080, height: 1350 });
   assert.deepEqual(resolveSize('21:9'), { width: 2520, height: 1080 });
   assert.deepEqual(resolveSize('16:9', 720), { width: 1280, height: 720 });
+});
+
+test('picks sizes by label, resolved pixels or index, and rejects unknown ones', () => {
+  const sizes = ['16:9', '9:16', { width: 1080, height: 1080 }] as const;
+  assert.equal(pickSize(sizes), 0);
+  assert.equal(pickSize(sizes, '9:16'), 1);
+  assert.equal(pickSize(sizes, '1080x1920'), 1);
+  assert.equal(pickSize(sizes, '1080x1080'), 2);
+  assert.equal(pickSize(sizes, '2'), 2);
+  assert.equal(sizeLabel(sizes[2]), '1080x1080');
+  assert.throws(() => pickSize(sizes, '4:3'), /available: 16:9, 9:16, 1080x1080/);
+  assert.throws(() => pickSize(sizes, '7'), CompositionError);
 });

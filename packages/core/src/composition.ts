@@ -75,6 +75,27 @@ export function resolveSize(size: Size | AspectPreset, shortSide = 1080): Size {
     : { width: shortSide, height: even((shortSide * h) / w) };
 }
 
+/** A stable label for a size: the preset itself, or "WIDTHxHEIGHT". */
+export function sizeLabel(size: Size | AspectPreset): string {
+  return typeof size === 'string' ? size : `${size.width}x${size.height}`;
+}
+
+/**
+ * Picks the size to render: an explicit index, or the engine's `--size`
+ * request (a label like "9:16" / "1080x1920", or an index), else the first.
+ */
+export function pickSize(sizes: readonly (Size | AspectPreset)[], request?: string | number): number {
+  if (request === undefined || request === null || request === '') return 0;
+  const asIndex = typeof request === 'number' ? request : /^\d+$/.test(request) ? Number(request) : NaN;
+  if (Number.isInteger(asIndex)) {
+    if (asIndex >= 0 && asIndex < sizes.length) return asIndex;
+  } else {
+    const i = sizes.findIndex((s) => sizeLabel(s) === request || sizeLabel(resolveSize(s)) === request);
+    if (i >= 0) return i;
+  }
+  throw new CompositionError(`size "${request}" is not offered; available: ${sizes.map(sizeLabel).join(', ')}`);
+}
+
 export interface CompositionConfig<S extends StandardSchemaV1> {
   /** Stable id: lowercase letters, digits and dashes. */
   readonly id: string;

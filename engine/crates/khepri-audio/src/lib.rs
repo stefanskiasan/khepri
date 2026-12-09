@@ -139,6 +139,41 @@ pub fn mix(ffmpeg: &Path, clips: &[Clip], total: f64, out_wav: &Path) -> Result<
     run(ffmpeg, &args).map(|_| ())
 }
 
+/// Writes `wav` (optionally through `filter`, e.g. loudness normalization) as
+/// a 24-bit 48 kHz WAV of exactly `duration` seconds.
+///
+/// # Errors
+/// FFmpeg failures.
+pub fn write_wav(
+    ffmpeg: &Path,
+    wav: &Path,
+    filter: Option<&str>,
+    duration: f64,
+    out: &Path,
+) -> Result<(), EncodeError> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+    ];
+    args.extend(safe_input(wav));
+    if let Some(f) = filter {
+        args.extend(["-af".into(), f.to_owned()]);
+    }
+    args.extend([
+        "-c:a".into(),
+        "pcm_s24le".into(),
+        "-ar".into(),
+        "48000".into(),
+        "-t".into(),
+        format!("{duration:.6}"),
+        "-y".into(),
+        format!("file:{}", out.display()),
+    ]);
+    run(ffmpeg, &args).map(|_| ())
+}
+
 /// Loudness measured by FFmpeg's `loudnorm` (first pass).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Loudness {

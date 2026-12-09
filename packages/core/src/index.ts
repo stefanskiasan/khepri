@@ -3,6 +3,8 @@ export {
   defineComposition,
   resolveProps,
   resolveSize,
+  sizeLabel,
+  pickSize,
   CompositionError,
   type Composition,
   type CompositionConfig,

@@ -91,8 +91,15 @@ pub fn mux_audio(
     audio: &Path,
     audio_filter: Option<&str>,
     duration: f64,
+    codec: crate::Codec,
     output: &Path,
 ) -> Result<(), EncodeError> {
+    let Some(audio_codec) = codec.audio_codec() else {
+        return Err(EncodeError::Failed {
+            status: "unsupported".into(),
+            stderr: format!("{codec:?} cannot carry audio"),
+        });
+    };
     let mut args: Vec<String> = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -106,14 +113,24 @@ pub fn mux_audio(
         args.push("-af".into());
         args.push(f.to_owned());
     }
-    args.extend(
-        ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t"]
-            .map(String::from)
-            .into_iter()
-            .chain([format!("{duration:.6}")])
-            .chain(["-movflags", "+faststart", "-y"].map(String::from))
-            .chain([format!("file:{}", output.display())]),
-    );
+    let bitrate = if audio_codec == "libopus" {
+        "160k"
+    } else {
+        "192k"
+    };
+    args.extend([
+        "-c:a".into(),
+        audio_codec.into(),
+        "-b:a".into(),
+        bitrate.into(),
+        "-ar".into(),
+        "48000".into(),
+    ]);
+    args.extend(["-t".into(), format!("{duration:.6}")]);
+    if matches!(codec, crate::Codec::H264) {
+        args.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    args.extend(["-y".into(), format!("file:{}", output.display())]);
     let out = Command::new(ffmpeg)
         .args(&args)
         .stdin(Stdio::null())

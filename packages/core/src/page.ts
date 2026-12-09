@@ -14,6 +14,8 @@ export interface PageMeta {
   readonly durationInFrames: number;
   readonly width: number;
   readonly height: number;
+  /** Labels of all sizes the composition offers ("16:9", "1080x1920"). */
+  readonly sizes?: readonly string[];
 }
 
 export interface KhepriPage {
@@ -21,8 +23,11 @@ export interface KhepriPage {
   readonly meta: PageMeta;
   /** Resolves when assets, fonts and props are ready. */
   readonly ready: Promise<void>;
-  /** Draws `frame` and resolves once it is fully painted. */
-  seek(frame: number): Promise<void>;
+  /**
+   * Draws `frame` and resolves once it is fully painted. `subframe` (0 ≤ s < 1)
+   * is a fraction of a frame, used for motion blur.
+   */
+  seek(frame: number, subframe?: number): Promise<void>;
   /** Declared audio clips with absolute `src` URLs (read after rendering). */
   readonly audio?: readonly AudioClip[];
 }
@@ -32,5 +37,7 @@ declare global {
     __khepri?: KhepriPage;
     /** Injected by the engine before any page script runs. */
     readonly __khepriProps?: unknown;
+    /** Size to render (label or index), injected by the engine (`--size`). */
+    readonly __khepriSize?: string;
   }
 }

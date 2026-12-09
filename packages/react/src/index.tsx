@@ -182,9 +182,10 @@ export function mountReact<S extends StandardSchemaV1>(
       await options.setup?.(env);
       return createRoot(env.root);
     },
-    render({ state: root, frame, fps, width, height, durationInFrames, props }) {
+    render({ state: root, frame, subframe, fps, width, height, durationInFrames, props }) {
       const value: Timeline = {
-        frame,
+        // Fractional only for motion-blur sub-samples.
+        frame: frame + subframe,
         fps: fps.toNumber(),
         from: 0,
         durationInFrames: Infinity,

@@ -224,12 +224,12 @@
       // matter which frame a page renders first.
       for (const a of document.getAnimations()) startOf(a);
     },
-    /** Moves to `ms` (film time), draws `frame`, settles. */
-    async frame(ms, frame) {
+    /** Moves to `ms` (film time), draws `frame` (+ `sub` fraction), settles. */
+    async frame(ms, frame, sub = 0) {
       if (!started) throw new Error('Khepri: clock not started');
       advance(ms);
-      reseed(`frame:${frame}`);
-      await window.__khepri.seek(frame);
+      reseed(sub ? `frame:${frame}:${sub}` : `frame:${frame}`);
+      await (sub ? window.__khepri.seek(frame, sub) : window.__khepri.seek(frame));
       const queue = rafQueue;
       rafQueue = [];
       for (const r of queue) r.cb(now);

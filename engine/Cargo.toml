@@ -23,6 +23,7 @@ ureq = "3.6.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 command-fds = "0.3.4"
 lexopt = "0.3.2"
+png = "0.18.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

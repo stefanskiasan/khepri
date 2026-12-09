@@ -18,6 +18,10 @@ COMMANDS:
         -j, --concurrency <N>     Pages rendering in parallel [default: half the cores, max 8]
             --crf <N>             Quality, lower is better    [default: 18]
             --loudness <LUFS|off> Normalize audio (two-pass)  [default: -14; broadcast: -23]
+            --format <F>          mp4 | prores (alpha) | webm (alpha) | gif | png (sequence)
+                                  [default: from the output extension]
+            --motion-blur <N>     True motion blur: N sub-frames per frame, averaged in linear light
+            --shutter <DEG>       Shutter angle for motion blur [default: 180]
     verify <BUNDLE_DIR>   Prove frames are reproducible (two fresh browsers,
                           opposite orders, plus a repeat) — exits 1 on mismatch
             --samples <N>         Frames to check             [default: 24]
@@ -29,6 +33,8 @@ COMMANDS:
             --props <JSON>        Props as JSON (validated by the composition schema)
             --frames <A-B>        Only frames A..=B
             --seed <TEXT>         Seed for Math.random/crypto in the page [default: khepri]
+            --size <S>            Composition size: a label (9:16, 1080x1920), index, or `all`
+            --transparent         Transparent background (prores, webm, gif, png)
         -v, --verbose             Show page console output
 
     capture, studio, check    (planned)
@@ -135,6 +141,8 @@ struct Common {
     frames: Option<std::ops::Range<u64>>,
     seed: Option<String>,
     verbose: bool,
+    size: Option<String>,
+    transparent: bool,
 }
 
 impl Common {
@@ -156,6 +164,10 @@ impl Common {
             Arg::Long(l) if l == "seed" => {
                 self.seed = Some(parser.value().map_err(err)?.to_string_lossy().into_owned());
             }
+            Arg::Long(l) if l == "size" => {
+                self.size = Some(parser.value().map_err(err)?.to_string_lossy().into_owned());
+            }
+            Arg::Long(l) if l == "transparent" => self.transparent = true,
             Arg::Short('v') => self.verbose = true,
             Arg::Long(l) if l == "verbose" => self.verbose = true,
             Arg::Value(v) if self.bundle.is_none() => self.bundle = Some(PathBuf::from(v)),
@@ -182,6 +194,8 @@ impl Common {
             seed: self.seed.unwrap_or_else(|| "khepri".into()),
             verbose: self.verbose,
             ffmpeg: khepri_encode::find_ffmpeg(),
+            size: self.size,
+            transparent: self.transparent,
         })
     }
 }
@@ -201,6 +215,9 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut crf: u8 = 18;
     let mut concurrency = khepri_render::default_concurrency();
     let mut loudness = Some(khepri_audio::Target::default());
+    let mut format: Option<khepri_render::OutputFormat> = None;
+    let mut blur_samples: Option<u32> = None;
+    let mut shutter = 180.0_f64;
     while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
         if common.take(&arg, parser)? {
             continue;
@@ -214,6 +231,25 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
             Arg::Long(l) if l == "concurrency" => {
                 concurrency = parse_num::<usize>(parser, "--concurrency")?.clamp(1, 64);
             }
+            Arg::Long(l) if l == "format" => {
+                let v = parser
+                    .value()
+                    .map_err(err)?
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                format = Some(if v == "png" || v == "png-sequence" {
+                    khepri_render::OutputFormat::PngSequence
+                } else {
+                    khepri_render::OutputFormat::Video(
+                        khepri_render::Codec::parse(&v)
+                            .ok_or("--format: mp4, prores, webm, gif or png")?,
+                    )
+                });
+            }
+            Arg::Long(l) if l == "motion-blur" => {
+                blur_samples = Some(parse_num(parser, "--motion-blur")?);
+            }
+            Arg::Long(l) if l == "shutter" => shutter = parse_num(parser, "--shutter")?,
             Arg::Long(l) if l == "loudness" => {
                 let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
                 loudness = if v == "off" {
@@ -240,21 +276,78 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         }
     }
     let frames = common.frames.clone();
+    let size_all = common.size.as_deref() == Some("all");
+    if size_all {
+        common.size = None;
+    }
     let source = common.into_source("render")?;
     let ffmpeg = khepri_encode::find_ffmpeg()
         .ok_or_else(|| khepri_encode::EncodeError::NotFound.to_string())?;
+    let format = format.unwrap_or_else(|| infer_format(&output));
+    let motion_blur = blur_samples.map(|samples| khepri_render::MotionBlur { samples, shutter });
 
-    let opts = khepri_render::RenderOptions {
+    let base = khepri_render::RenderOptions {
         source,
-        output: output.clone(),
+        output,
         ffmpeg,
         frames,
         crf,
         concurrency,
         loudness,
+        format,
+        motion_blur,
     };
+    if size_all {
+        render_all_sizes(&base)?;
+    } else {
+        render_one(&base)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Output format from the file name: `.mov` → ProRes, `.webm`, `.gif`, a
+/// trailing `/` → PNG sequence, anything else → H.264 MP4.
+fn infer_format(output: &std::path::Path) -> khepri_render::OutputFormat {
+    if output.to_string_lossy().ends_with('/') {
+        return khepri_render::OutputFormat::PngSequence;
+    }
+    let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+    khepri_render::OutputFormat::Video(
+        khepri_render::Codec::parse(ext).unwrap_or(khepri_render::Codec::H264),
+    )
+}
+
+/// One render per composition size: out.mp4 → out-9x16.mp4, out-16x9.mp4, …
+fn render_all_sizes(base: &khepri_render::RenderOptions) -> Result<(), String> {
+    let meta = khepri_render::probe(&base.source).map_err(err)?;
+    if meta.sizes.is_empty() {
+        return Err("the composition does not list its sizes".into());
+    }
+    let output = &base.output;
+    for label in &meta.sizes {
+        let stem = output
+            .file_stem()
+            .map_or_else(|| "out".into(), |s| s.to_string_lossy().into_owned());
+        let suffix = label.replace(':', "x");
+        let file = match output.extension() {
+            Some(ext) => {
+                output.with_file_name(format!("{stem}-{suffix}.{}", ext.to_string_lossy()))
+            }
+            None => output.with_file_name(format!("{stem}-{suffix}")),
+        };
+        let mut opts = base.clone();
+        opts.source.size = Some(label.clone());
+        opts.output = file;
+        eprintln!("— size {label} → {}", opts.output.display());
+        render_one(&opts)?;
+    }
+    Ok(())
+}
+
+fn render_one(opts: &khepri_render::RenderOptions) -> Result<(), String> {
+    let output = &opts.output;
     let mut last = std::time::Instant::now();
-    let report = khepri_render::render(&opts, |done, total| {
+    let report = khepri_render::render(opts, |done, total| {
         if done == total || last.elapsed().as_millis() > 200 {
             last = std::time::Instant::now();
             eprint!("\rrendering frame {done}/{total}");
@@ -280,6 +373,9 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         report.concurrency,
     );
     if let Some(a) = &report.audio {
+        if let Some(note) = &a.note {
+            eprintln!("♪ {note}");
+        }
         match (a.measured_lufs, a.target_lufs) {
             (Some(m), Some(t)) => eprintln!(
                 "♪ {} audio clip(s) mixed, loudness {m:.1} → {t:.1} LUFS (EBU R128, two-pass)",
@@ -289,7 +385,7 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         }
     }
     print_blocked(&report.blocked_requests);
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 fn print_blocked(blocked: &[String]) {
