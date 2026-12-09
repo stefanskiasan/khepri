@@ -15,7 +15,9 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-const CLOCK_JS: &str = include_str!("clock.js");
+/// Shared with the player/studio (`runtime/clock.js`), so preview and render
+/// run the exact same clock.
+const CLOCK_JS: &str = include_str!("../../../../runtime/clock.js");
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 

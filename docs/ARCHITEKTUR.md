@@ -193,7 +193,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M1: „Hello Khepri“** ✅ (09.12.2026) | `core` (Zeit, Komposition, Sequenzen, Schema), `vanilla`-Adapter, Renderer mit Chrome-Screenshot (PNG) → FFmpeg → MP4, CLI `khepri render` | Erstes MP4 aus Code |
 | **M2: Reproduzierbarkeit** ✅ (09.12.2026, ohne `beginFrame`) | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
-| **M4: Sicherheit** | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
+| **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 
@@ -248,6 +248,19 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Audio | Wird deklariert (`audio()`, `<Audio>`, `<audio>`, Video-Ton) und offline gemischt (`amix normalize=0`, Fades, Trim, Offsets). Partielle Renderings werden korrekt verschoben. |
 | Lautheit | Zwei Durchläufe `loudnorm` (linear), Standard −14 LUFS / −1 dBTP, `--loudness -23` für EBU R128 Broadcast, `off` möglich |
 | Determinismus | Das komplette MP4 inklusive Ton ist mit 1 und 8 Tabs bit-identisch (React- und HTML-Beispiel) |
+
+### Studio und Player (M4)
+
+- **`<khepri-player>`** (`@khepri/player`): eine Web Component, die eine Player-Bundle-Komposition im iframe abspielt.
+  - Sie skaliert auf die verfügbare Fläche, hat Play/Pause, Scrubbing und Loop.
+  - Bilder werden verworfen statt zu verzögern.
+  - Der Ton läuft synchron über WebAudio nach Audio-Manifest. Er ist nur eine Vorschau, der Render mischt exakt.
+- **Bridge** (`runtime/bridge.js`): Sie nimmt nur Befehle vom einbettenden Fenster an und zeichnet Bilder über **dieselbe** `runtime/clock.js`, die die Engine einspielt. Die Pixel in der Vorschau entsprechen damit dem Render.
+- **`khepri bundle --player`:** erzeugt statisch hostbare Bundles für den Player, mit Props über `?props=`.
+- **`khepri studio <entry>`:**
+  - Live-Neuladen bei Dateiänderungen, Scrubbing per Tastatur, Props-Editor und Build-Fehler direkt in der Oberfläche.
+  - Videobilder kommen über `khepri media-frame`, mit exakt derselben Dekodier-Semantik wie beim Render.
+  - Sicherheitsmodell: siehe SECURITY.md §3, abgedeckt durch 7 Angriffs-Tests.
 
 ## 6. Offene Entscheidungen
 

@@ -8,7 +8,7 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M3 — adapters & media.** Vanilla, **React** and **plain HTML + GSAP**
+> ⚠️ **Status: M4 — studio & player.** Plus everything from M3: Vanilla, **React** and **plain HTML + GSAP**
 > compositions; frame-exact video (engine-decoded); audio mixed offline with
 > two-pass EBU R128 loudness. Enforced determinism, parallel rendering
 > (bit-identical incl. audio) and `khepri verify`. macOS/Linux.
@@ -24,6 +24,7 @@ npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
 npm run khepri -- verify examples/hello/video.ts   # proves pixel-identical re-renders
 npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + video + music
 npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
+npm run khepri -- studio examples/react/video.tsx --open             # live preview & scrubbing
 npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 
@@ -81,8 +82,10 @@ packages/core      @khepri/core — compositions, schemas, exact time, animation
 packages/vanilla   @khepri/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
 packages/react     @khepri/react — React adapter (Sequence, Video, Audio, Img, hooks)
 packages/html      @khepri/html — plain HTML + GSAP/CSS animations, <video>, <audio>
+packages/player    @khepri/player — <khepri-player> web component (same clock as the engine)
 packages/fonts     @khepri/fonts — embedded fonts (Inter 4.1, OFL)
-packages/cli       @khepri/cli — bundles with esbuild, drives the engine
+packages/cli       @khepri/cli — bundles with esbuild, drives the engine, khepri studio
+runtime/           clock.js + bridge.js shared by engine, player and studio
 examples/hello     the scarab rolls the sun across the sky (vanilla)
 examples/react     sequences, frame-exact video with sound, music (React)
 examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio

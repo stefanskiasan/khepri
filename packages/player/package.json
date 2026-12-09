@@ -1,0 +1,15 @@
+{
+  "name": "@khepri/player",
+  "version": "0.0.1",
+  "description": "<khepri-player>: embed and preview Khepri compositions with the engine's clock",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src"],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "sideEffects": true
+}

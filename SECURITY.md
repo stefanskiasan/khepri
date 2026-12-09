@@ -15,14 +15,28 @@ These are guarantees. Breaking one is a security bug:
 
 1. **Chrome sandbox stays on.** If it cannot start sandboxed, Khepri fails with
    an explanation — it never silently retries without the sandbox.
-2. **Network is denied during render.** Only assets listed in the job's
-   content-addressed manifest (SHA-256) are served. No private, loopback,
-   link-local or cloud-metadata addresses are ever fetched (checked after DNS
-   resolution).
+2. **Network is denied during render.** The engine answers every page request
+   itself (CDP `Fetch`) and only with files inside the bundle directory
+   (canonicalized, symlinks out of the bundle refused). Everything else is
+   blocked and reported; DNS and the proxy are black-holed as a second layer,
+   and documents get a `connect-src 'self'` CSP. The engine never fetches
+   remote URLs, so private/metadata addresses are unreachable. *Planned:* a
+   content-addressed (SHA-256) asset manifest per job.
 3. **Local servers bind to loopback only**, require a per-session random token,
    and validate the `Host` header. Studio previews run on a separate origin.
-4. **Downloaded binaries** (Chrome, FFmpeg) are verified by hash/signature
-   before execution.
+   Concretely, `khepri studio`:
+   - serves the UI and the preview from two `127.0.0.1` ports (two origins), so
+     composition code can never script the studio;
+   - uses 192-bit capability tokens in the URL path (no cookies — cookies
+     ignore ports), `Referrer-Policy: no-referrer`, strict CSP, `frame-ancestors`
+     limited to the studio, `X-Frame-Options: DENY` on the UI;
+   - refuses foreign `Host` headers (DNS rebinding) and has **no write
+     endpoints**; video frames are only decoded for files inside the bundle.
+   These properties are covered by `packages/cli/test/studio.test.ts`.
+4. **Downloaded binaries are verified.** `khepri browser install` checks the
+   pinned chrome-headless-shell against a SHA-256 in the source. FFmpeg is
+   currently taken from the system (`KHEPRI_FFMPEG` or `PATH`) and run with
+   protocol/format whitelists; a pinned, verified FFmpeg build is planned.
 5. **No telemetry** and no license phone-home.
 6. **Normal renders never use a browser profile with logins.** `khepri capture`
    against an external browser (e.g. BrowserOS) is explicit and never executes

@@ -15,9 +15,11 @@
   },
   "dependencies": {
     "esbuild": "0.28.2",
-    "@khepri/html": "0.0.1"
+    "@khepri/html": "0.0.1",
+    "@khepri/player": "0.0.1"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test 'test/**/*.test.ts'"
   }
 }

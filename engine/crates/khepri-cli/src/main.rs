@@ -82,6 +82,7 @@ fn run() -> Res {
             "render" => cmd_render(&mut parser),
             "verify" => cmd_verify(&mut parser),
             "browser" => cmd_browser(&mut parser),
+            "media-frame" => cmd_media_frame(&mut parser),
             c @ ("capture" | "studio" | "check") => Err(format!("`{c}` is not implemented yet")),
             other => Err(format!("unknown command `{other}` (see `khepri --help`)")),
         },
@@ -361,6 +362,43 @@ fn cmd_verify(parser: &mut lexopt::Parser) -> Res {
         eprintln!("frame pairs saved to {}", dir.display());
     }
     Ok(ExitCode::from(1))
+}
+
+/// `khepri media-frame <file> <seconds>`: writes the PNG of the frame a
+/// `<video>` shows at `seconds` to stdout (exit 3 if past the end). Used by
+/// the studio so previews decode exactly like renders.
+fn cmd_media_frame(parser: &mut lexopt::Parser) -> Res {
+    use lexopt::prelude::*;
+    let mut values = Vec::new();
+    while let Some(arg) = parser.next().map_err(err)? {
+        match arg {
+            Value(v) => values.push(v),
+            other => return Err(other.unexpected().to_string()),
+        }
+    }
+    let [file, seconds] = &values[..] else {
+        return Err("usage: khepri media-frame <file> <seconds>".into());
+    };
+    let seconds: f64 = seconds
+        .to_string_lossy()
+        .parse()
+        .ok()
+        .filter(|s: &f64| s.is_finite() && *s >= 0.0)
+        .ok_or("seconds must be a non-negative number")?;
+    let ffmpeg = khepri_encode::find_ffmpeg()
+        .ok_or_else(|| khepri_encode::EncodeError::NotFound.to_string())?;
+    let ffprobe = khepri_encode::video::find_ffprobe(&ffmpeg)
+        .ok_or("ffprobe not found (it ships with FFmpeg)")?;
+    let source =
+        khepri_encode::video::VideoSource::open(&ffmpeg, &ffprobe, std::path::Path::new(file))
+            .map_err(err)?;
+    match source.frame_at(seconds).map_err(err)? {
+        khepri_encode::media::Frame::Png(png) => {
+            std::io::stdout().write_all(&png).map_err(err)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        khepri_encode::media::Frame::PastEnd => Ok(ExitCode::from(3)),
+    }
 }
 
 fn cmd_browser(parser: &mut lexopt::Parser) -> Res {
