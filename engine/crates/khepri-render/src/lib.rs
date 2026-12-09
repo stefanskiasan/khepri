@@ -15,6 +15,7 @@
 
 mod blend;
 mod page;
+pub mod segment;
 pub mod serve;
 
 pub use page::Meta;
@@ -24,7 +25,7 @@ use khepri_cdp::CdpError;
 pub use khepri_encode::Codec;
 use khepri_encode::{EncodeOptions, Encoder, Input};
 use page::Engine;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::ops::Range;
@@ -129,6 +130,10 @@ pub struct RenderOptions {
     pub loudness: Option<khepri_audio::Target>,
     pub format: OutputFormat,
     pub motion_blur: Option<MotionBlur>,
+    /// Write a video-only segment plus `<output>.json` (see [`segment`]).
+    pub segment: bool,
+    /// Content-addressed segment cache directory (segment mode only).
+    pub cache: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +144,8 @@ pub struct RenderReport {
     pub elapsed: Duration,
     pub blocked_requests: Vec<String>,
     pub audio: Option<AudioReport>,
+    /// Served from the segment cache without rendering.
+    pub cached: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -192,7 +199,7 @@ fn num(v: &Value, k: &str) -> Option<f64> {
 
 /// Turns page audio manifests into clips (deduplicated, sorted for a stable
 /// mix order) and shifts them to the rendered window.
-fn collect_clips(
+pub(crate) fn collect_clips(
     root: &Path,
     manifests: &[Value],
     offset: f64,
@@ -225,7 +232,7 @@ fn collect_clips(
     Ok(clips)
 }
 
-fn sibling(output: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sibling(output: &Path, suffix: &str) -> PathBuf {
     let name = output
         .file_name()
         .map_or_else(|| "out".into(), |n| n.to_string_lossy().into_owned());
@@ -326,8 +333,6 @@ fn capture_frames(
     })
 }
 
-/// Mixes audio and puts it where the format allows: muxed into the video,
-/// next to a PNG sequence as `audio.wav`, or dropped (GIF).
 fn finish_audio(
     opts: &RenderOptions,
     clips: &[khepri_audio::Clip],
@@ -335,9 +340,35 @@ fn finish_audio(
     video_tmp: &Path,
     audio_tmp: &Path,
 ) -> Result<Option<AudioReport>, RenderError> {
+    finish_audio_into(
+        &opts.ffmpeg,
+        opts.loudness,
+        opts.format,
+        clips,
+        seconds,
+        video_tmp,
+        audio_tmp,
+        &opts.output,
+    )
+}
+
+/// Mixes audio and puts it where the format allows: muxed into the video,
+/// next to a PNG sequence as `audio.wav`, or dropped (GIF).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_audio_into(
+    ffmpeg: &Path,
+    loudness: Option<khepri_audio::Target>,
+    format: OutputFormat,
+    clips: &[khepri_audio::Clip],
+    seconds: f64,
+    video_tmp: &Path,
+    audio_tmp: &Path,
+    output: &Path,
+) -> Result<Option<AudioReport>, RenderError> {
     let place_video = || -> Result<(), RenderError> {
-        if let OutputFormat::Video(_) = opts.format {
-            std::fs::rename(video_tmp, &opts.output)
+        if let OutputFormat::Video(_) = format {
+            std::fs::rename(video_tmp, output)
+                .or_else(|_| std::fs::copy(video_tmp, output).map(|_| ()))
                 .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
         }
         Ok(())
@@ -346,7 +377,7 @@ fn finish_audio(
         place_video()?;
         return Ok(None);
     }
-    if opts.format == OutputFormat::Video(Codec::Gif) {
+    if format == OutputFormat::Video(Codec::Gif) {
         place_video()?;
         return Ok(Some(AudioReport {
             clips: clips.len(),
@@ -355,37 +386,37 @@ fn finish_audio(
             note: Some("GIF has no audio track; audio was not rendered".into()),
         }));
     }
-    khepri_audio::mix(&opts.ffmpeg, clips, seconds, audio_tmp)?;
-    let measured = match opts.loudness {
-        Some(t) => khepri_audio::measure(&opts.ffmpeg, audio_tmp, t)?,
+    khepri_audio::mix(ffmpeg, clips, seconds, audio_tmp)?;
+    let measured = match loudness {
+        Some(t) => khepri_audio::measure(ffmpeg, audio_tmp, t)?,
         None => None,
     };
     let filter = measured
-        .zip(opts.loudness)
+        .zip(loudness)
         .map(|(m, t)| khepri_audio::normalize_filter(&m, t));
-    let note = match opts.format {
+    let note = match format {
         OutputFormat::Video(codec) => {
             khepri_encode::media::mux_audio(
-                &opts.ffmpeg,
+                ffmpeg,
                 video_tmp,
                 audio_tmp,
                 filter.as_deref(),
                 seconds,
                 codec,
-                &opts.output,
+                output,
             )?;
             None
         }
         OutputFormat::PngSequence => {
-            let wav = opts.output.join("audio.wav");
-            khepri_audio::write_wav(&opts.ffmpeg, audio_tmp, filter.as_deref(), seconds, &wav)?;
+            let wav = output.join("audio.wav");
+            khepri_audio::write_wav(ffmpeg, audio_tmp, filter.as_deref(), seconds, &wav)?;
             Some(format!("audio written to {}", wav.display()))
         }
     };
     Ok(Some(AudioReport {
         clips: clips.len(),
         measured_lufs: measured.map(|m| m.integrated),
-        target_lufs: filter.and(opts.loudness).map(|t| t.lufs),
+        target_lufs: filter.and(loudness).map(|t| t.lufs),
         note,
     }))
 }
@@ -400,6 +431,21 @@ fn validate_format(opts: &RenderOptions) -> Result<(), RenderError> {
                 ));
             }
         }
+    }
+    if opts.segment
+        && matches!(
+            opts.format,
+            OutputFormat::PngSequence | OutputFormat::Video(Codec::Gif)
+        )
+    {
+        return Err(RenderError::Invalid(
+            "segments must be mp4, prores or webm (they are joined by stream copy)".into(),
+        ));
+    }
+    if opts.cache.is_some() && !opts.segment {
+        return Err(RenderError::Invalid(
+            "--cache works with --segment / --chunks".into(),
+        ));
     }
     if let Some(b) = opts.motion_blur {
         let valid = (1..=64).contains(&b.samples) && b.shutter > 0.0 && b.shutter <= 360.0;
@@ -449,6 +495,92 @@ fn open_sink(
     })
 }
 
+/// Closes the sink after capturing; surfaces FFmpeg's own error if it died.
+fn finish_sink(sink: Sink, outcome: Result<(), RenderError>) -> Result<(), RenderError> {
+    let Sink::Video(encoder) = sink else {
+        return outcome;
+    };
+    match outcome {
+        Ok(()) => Ok(encoder.finish()?),
+        Err(RenderError::Encode(e)) => Err(match encoder.finish() {
+            Err(enc) => enc.into(),
+            Ok(()) => e.into(),
+        }),
+        Err(e) => {
+            encoder.abort();
+            Err(e)
+        }
+    }
+}
+
+/// Where this render's segment would live in the cache, if caching.
+fn cache_entry(opts: &RenderOptions) -> Result<Option<PathBuf>, RenderError> {
+    let Some(dir) = &opts.cache else {
+        return Ok(None);
+    };
+    let key = segment::cache_key(opts, &opts.frames.clone().unwrap_or(0..u64::MAX))?;
+    let ext = match opts.format {
+        OutputFormat::Video(c) => c.extension(),
+        OutputFormat::PngSequence => "png",
+    };
+    Ok(Some(dir.join(format!("{key}.{ext}"))))
+}
+
+/// Serves a cached segment (file + sidecar) if present.
+fn from_cache(
+    entry: Option<&Path>,
+    output: &Path,
+    started: Instant,
+) -> Result<Option<RenderReport>, RenderError> {
+    let Some(hit) = entry.filter(|p| p.is_file() && segment::sidecar(p).is_file()) else {
+        return Ok(None);
+    };
+    let io = |e: std::io::Error| RenderError::Browser(e.to_string());
+    std::fs::copy(hit, output).map_err(io)?;
+    std::fs::copy(segment::sidecar(hit), segment::sidecar(output)).map_err(io)?;
+    let side: Value = serde_json::from_slice(&std::fs::read(segment::sidecar(hit)).map_err(io)?)
+        .unwrap_or(Value::Null);
+    let frames = side["end"]
+        .as_u64()
+        .unwrap_or(0)
+        .saturating_sub(side["start"].as_u64().unwrap_or(0));
+    let meta = page::parse_meta(&json!({
+        "id": side["id"], "fps": side["fps"], "durationInFrames": side["end"], "width": side["width"], "height": side["height"],
+    }))?;
+    Ok(Some(RenderReport {
+        meta,
+        frames,
+        concurrency: 0,
+        elapsed: started.elapsed(),
+        blocked_requests: vec![],
+        audio: None,
+        cached: true,
+    }))
+}
+
+/// Puts a finished segment in place (video only; audio is mixed once by
+/// `concat` from the sidecars) and into the cache.
+fn store_segment(
+    video_tmp: &Path,
+    output: &Path,
+    meta: &Meta,
+    range: &Range<u64>,
+    manifests: &[Value],
+    cache: Option<&Path>,
+) -> Result<(), RenderError> {
+    std::fs::rename(video_tmp, output)
+        .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
+    segment::write_sidecar(output, meta, range, manifests)?;
+    if let Some(entry) = cache {
+        if let Some(dir) = entry.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::copy(output, entry);
+        let _ = std::fs::copy(segment::sidecar(output), segment::sidecar(entry));
+    }
+    Ok(())
+}
+
 /// Renders a composition. `progress` gets (done, total).
 ///
 /// Frames are assigned round-robin to `concurrency` pages and re-ordered
@@ -464,6 +596,10 @@ pub fn render(
 ) -> Result<RenderReport, RenderError> {
     validate_format(opts)?;
     let started = Instant::now();
+    let cache_entry = cache_entry(opts)?;
+    if let Some(hit) = from_cache(cache_entry.as_deref(), &opts.output, started)? {
+        return Ok(hit);
+    }
     let src = &opts.source;
     let root = bundle_root(&src.bundle)?;
     let engine = Engine::start(
@@ -499,24 +635,7 @@ pub fn render(
         let mut sink = open_sink(opts, &meta, &video_tmp, &mut created_dir)?;
 
         let outcome = capture_frames(&pages, &range, opts.motion_blur, &mut sink, &mut progress);
-        if let Sink::Video(encoder) = sink {
-            match outcome {
-                Ok(()) => encoder.finish()?,
-                Err(RenderError::Encode(e)) => {
-                    // FFmpeg died: surface its own message if it has one.
-                    return Err(match encoder.finish() {
-                        Err(enc) => enc.into(),
-                        Ok(()) => e.into(),
-                    });
-                }
-                Err(e) => {
-                    encoder.abort();
-                    return Err(e);
-                }
-            }
-        } else {
-            outcome?;
-        }
+        finish_sink(sink, outcome)?;
 
         // Audio: every page saw some frames, so union what they declared.
         let mut manifests = Vec::new();
@@ -526,6 +645,17 @@ pub fn render(
         let fps = meta.fps.as_rational().to_f64();
         #[allow(clippy::cast_precision_loss)]
         let (offset, seconds) = (range.start as f64 / fps, total as f64 / fps);
+        if opts.segment {
+            store_segment(
+                &video_tmp,
+                &opts.output,
+                &meta,
+                &range,
+                &manifests,
+                cache_entry.as_deref(),
+            )?;
+            return Ok((meta, total, n, None));
+        }
         let clips = collect_clips(&root, &manifests, offset)?;
         let audio = finish_audio(opts, &clips, seconds, &video_tmp, &audio_tmp)?;
         Ok((meta, total, n, audio))
@@ -543,6 +673,7 @@ pub fn render(
             elapsed: started.elapsed(),
             blocked_requests: blocked,
             audio,
+            cached: false,
         }),
         Err(e) => {
             match opts.format {

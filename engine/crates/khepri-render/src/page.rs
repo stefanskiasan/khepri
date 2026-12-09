@@ -280,7 +280,7 @@ impl Page {
     }
 }
 
-pub(crate) fn parse_meta(v: &Value) -> Result<Meta, RenderError> {
+pub fn parse_meta(v: &Value) -> Result<Meta, RenderError> {
     let bad = |what: &str| RenderError::Page(format!("invalid composition meta: {what} ({v})"));
     let fps = v["fps"].as_array().ok_or_else(|| bad("fps"))?;
     let (Some(n), Some(d)) = (

@@ -22,6 +22,11 @@ COMMANDS:
                                   [default: from the output extension]
             --motion-blur <N>     True motion blur: N sub-frames per frame, averaged in linear light
             --shutter <DEG>       Shutter angle for motion blur [default: 180]
+            --chunks <N>          Render as N parallel segments (separate browsers), then join
+            --segment             Write a video-only segment + <output>.json (for `concat`)
+            --cache <DIR>         Reuse segments with identical content (bundle, props, options)
+    concat <SEG>... -o <FILE> --bundle <DIR>
+                          Join segments rendered anywhere (stream copy) and mix the audio
     verify <BUNDLE_DIR>   Prove frames are reproducible (two fresh browsers,
                           opposite orders, plus a repeat) — exits 1 on mismatch
             --samples <N>         Frames to check             [default: 24]
@@ -89,6 +94,7 @@ fn run() -> Res {
             "verify" => cmd_verify(&mut parser),
             "browser" => cmd_browser(&mut parser),
             "media-frame" => cmd_media_frame(&mut parser),
+            "concat" => cmd_concat(&mut parser),
             c @ ("capture" | "studio" | "check") => Err(format!("`{c}` is not implemented yet")),
             other => Err(format!("unknown command `{other}` (see `khepri --help`)")),
         },
@@ -209,6 +215,7 @@ fn parse_num<T: std::str::FromStr>(parser: &mut lexopt::Parser, name: &str) -> R
         .map_err(|_| format!("{name} expects a number"))
 }
 
+#[allow(clippy::too_many_lines)] // a flat option parser reads best as one function
 fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut common = Common::default();
     let mut output = PathBuf::from("out.mp4");
@@ -218,6 +225,9 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut format: Option<khepri_render::OutputFormat> = None;
     let mut blur_samples: Option<u32> = None;
     let mut shutter = 180.0_f64;
+    let mut segment = false;
+    let mut cache: Option<PathBuf> = None;
+    let mut chunks: Option<usize> = None;
     while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
         if common.take(&arg, parser)? {
             continue;
@@ -245,6 +255,11 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
                             .ok_or("--format: mp4, prores, webm, gif or png")?,
                     )
                 });
+            }
+            Arg::Long(l) if l == "segment" => segment = true,
+            Arg::Long(l) if l == "cache" => cache = Some(parser.value().map_err(err)?.into()),
+            Arg::Long(l) if l == "chunks" => {
+                chunks = Some(parse_num::<usize>(parser, "--chunks")?.clamp(1, 256));
             }
             Arg::Long(l) if l == "motion-blur" => {
                 blur_samples = Some(parse_num(parser, "--motion-blur")?);
@@ -296,8 +311,12 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         loudness,
         format,
         motion_blur,
+        segment,
+        cache,
     };
-    if size_all {
+    if let Some(n) = chunks {
+        render_chunked(&base, n)?;
+    } else if size_all {
         render_all_sizes(&base)?;
     } else {
         render_one(&base)?;
@@ -315,6 +334,143 @@ fn infer_format(output: &std::path::Path) -> khepri_render::OutputFormat {
     khepri_render::OutputFormat::Video(
         khepri_render::Codec::parse(ext).unwrap_or(khepri_render::Codec::H264),
     )
+}
+
+/// Local distributed rendering with the cloud protocol: N browsers render
+/// contiguous segments in parallel (cached by content), then `concat` joins
+/// them by stream copy and mixes the audio once.
+fn render_chunked(base: &khepri_render::RenderOptions, n: usize) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let meta = khepri_render::probe(&base.source).map_err(err)?;
+    let range = base.frames.clone().unwrap_or(0..meta.duration_in_frames);
+    let total = range.end.saturating_sub(range.start);
+    let n = n.min(usize::try_from(total).unwrap_or(1)).max(1);
+    let ext = match base.format {
+        khepri_render::OutputFormat::Video(c) => c.extension(),
+        khepri_render::OutputFormat::PngSequence => {
+            return Err("--chunks needs a video format".into());
+        }
+    };
+    let work = std::env::temp_dir().join(format!("khepri-chunks-{}", std::process::id()));
+    std::fs::create_dir_all(&work).map_err(err)?;
+    let per = base.concurrency.div_ceil(n).max(1);
+    let mut jobs = Vec::new();
+    let n64 = n as u64;
+    for k in 0..n64 {
+        let a = range.start + total * k / n64;
+        let b = range.start + total * (k + 1) / n64;
+        let mut o = base.clone();
+        o.frames = Some(a..b);
+        o.segment = true;
+        o.concurrency = per;
+        o.output = work.join(format!("segment-{k:04}.{ext}"));
+        jobs.push(o);
+    }
+    eprintln!("rendering {total} frames as {n} segments ({per} pages each) …");
+    let results: Vec<Result<khepri_render::RenderReport, String>> = std::thread::scope(|s| {
+        let handles: Vec<_> = jobs
+            .iter()
+            .map(|o| s.spawn(move || khepri_render::render(o, |_, _| {}).map_err(err)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("segment thread panicked".into()))
+            })
+            .collect()
+    });
+    let mut cached = 0;
+    for (k, r) in results.iter().enumerate() {
+        match r {
+            Ok(rep) => {
+                cached += usize::from(rep.cached);
+                eprintln!(
+                    "  segment {k}: {} frames{}",
+                    rep.frames,
+                    if rep.cached { " (cache)" } else { "" }
+                );
+            }
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(format!("segment {k} failed: {e}"));
+            }
+        }
+    }
+    let report = khepri_render::segment::concat(&khepri_render::segment::ConcatOptions {
+        segments: jobs.iter().map(|o| o.output.clone()).collect(),
+        bundle: base.source.bundle.clone(),
+        output: base.output.clone(),
+        ffmpeg: base.ffmpeg.clone(),
+        loudness: base.loudness,
+    })
+    .map_err(err);
+    let _ = std::fs::remove_dir_all(&work);
+    let report = report?;
+    eprintln!(
+        "✓ {} → {} ({} frames, {} segments, {cached} from cache) in {:.1}s",
+        meta.id,
+        base.output.display(),
+        report.frames,
+        report.segments,
+        started.elapsed().as_secs_f64()
+    );
+    if let Some(a) = report.audio {
+        if let (Some(m), Some(t)) = (a.measured_lufs, a.target_lufs) {
+            eprintln!(
+                "♪ {} audio clip(s) mixed, loudness {m:.1} → {t:.1} LUFS",
+                a.clips
+            );
+        }
+    }
+    Ok(())
+}
+
+/// `khepri concat <seg>... -o out --bundle DIR`: joins segments rendered with
+/// `--segment` (on any machine) and mixes the audio.
+fn cmd_concat(parser: &mut lexopt::Parser) -> Res {
+    let mut segments = Vec::new();
+    let mut output = PathBuf::from("out.mp4");
+    let mut bundle: Option<PathBuf> = None;
+    let mut loudness = Some(khepri_audio::Target::default());
+    while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
+        match arg {
+            Arg::Short('o') => output = parser.value().map_err(err)?.into(),
+            Arg::Long(l) if l == "output" => output = parser.value().map_err(err)?.into(),
+            Arg::Long(l) if l == "bundle" => bundle = Some(parser.value().map_err(err)?.into()),
+            Arg::Long(l) if l == "loudness" => {
+                let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
+                loudness = if v == "off" {
+                    None
+                } else {
+                    Some(khepri_audio::Target {
+                        lufs: v.parse().map_err(|_| "--loudness expects LUFS or off")?,
+                        ..khepri_audio::Target::default()
+                    })
+                };
+            }
+            Arg::Value(v) => segments.push(PathBuf::from(v)),
+            other => return Err(other.unexpected()),
+        }
+    }
+    let bundle = bundle.ok_or("concat needs --bundle DIR (to resolve audio files)")?;
+    let ffmpeg = khepri_encode::find_ffmpeg()
+        .ok_or_else(|| khepri_encode::EncodeError::NotFound.to_string())?;
+    let report = khepri_render::segment::concat(&khepri_render::segment::ConcatOptions {
+        segments,
+        bundle,
+        output: output.clone(),
+        ffmpeg,
+        loudness,
+    })
+    .map_err(err)?;
+    eprintln!(
+        "✓ {} segments → {} ({} frames)",
+        report.segments,
+        output.display(),
+        report.frames
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 /// One render per composition size: out.mp4 → out-9x16.mp4, out-16x9.mp4, …
