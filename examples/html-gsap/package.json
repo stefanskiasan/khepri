@@ -1,0 +1,12 @@
+{
+  "name": "@khepri/example-html-gsap",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "gsap": "3.15.1"
+  },
+  "scripts": {
+    "render": "khepri render index.html -o html-gsap.mp4",
+    "verify": "khepri verify index.html"
+  }
+}

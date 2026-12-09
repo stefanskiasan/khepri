@@ -4,6 +4,8 @@
 //! from stdin and writes exactly one output file. Colors are converted with
 //! the BT.709 matrix (not FFmpeg's BT.601 default) and tagged accordingly.
 
+pub mod media;
+
 use khepri_time::FrameRate;
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};

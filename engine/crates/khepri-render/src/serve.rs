@@ -14,6 +14,31 @@ pub const CSP: &str = "default-src 'self' data: blob:; script-src 'self' 'unsafe
 style-src 'self' 'unsafe-inline' data:; connect-src 'self' data: blob:; \
 object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/// Engine-provided media route: `/__khepri/video-frame?src=<url>&t=<seconds>`.
+pub const VIDEO_FRAME_PATH: &str = "/__khepri/video-frame";
+
+/// Parses a video-frame request into (source URL, seconds).
+#[must_use]
+pub fn parse_video_frame(url: &str) -> Option<(String, f64)> {
+    let rest = url.strip_prefix(ORIGIN)?.strip_prefix(VIDEO_FRAME_PATH)?;
+    let query = rest.strip_prefix('?')?;
+    let (mut src, mut t) = (None, None);
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        match k {
+            "src" => src = Some(percent_decode(v)?),
+            "t" => {
+                t = percent_decode(v)?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|t| t.is_finite() && *t >= 0.0);
+            }
+            _ => {}
+        }
+    }
+    Some((src?, t?))
+}
+
 pub enum Resolved {
     File {
         path: PathBuf,
@@ -24,7 +49,7 @@ pub enum Resolved {
     Foreign,
 }
 
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -136,6 +161,29 @@ mod tests {
             Resolved::File { mime, .. } => assert!(mime.starts_with("text/javascript")),
             _ => panic!("expected file"),
         }
+    }
+
+    #[test]
+    fn parses_video_frame_requests() {
+        let u = format!(
+            "{ORIGIN}{VIDEO_FRAME_PATH}?src=https%3A%2F%2Fkhepri.invalid%2Fassets%2Fa.mp4&t=1.5"
+        );
+        assert_eq!(
+            parse_video_frame(&u),
+            Some(("https://khepri.invalid/assets/a.mp4".into(), 1.5))
+        );
+        assert_eq!(
+            parse_video_frame(&format!("{ORIGIN}{VIDEO_FRAME_PATH}?src=x&t=-1")),
+            None
+        );
+        assert_eq!(
+            parse_video_frame(&format!("{ORIGIN}{VIDEO_FRAME_PATH}?t=1")),
+            None
+        );
+        assert_eq!(
+            parse_video_frame("https://evil.com/__khepri/video-frame?src=x&t=1"),
+            None
+        );
     }
 
     #[test]

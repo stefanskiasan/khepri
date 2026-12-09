@@ -7,12 +7,15 @@
   "bin": {
     "khepri": "./src/main.ts"
   },
-  "files": ["src"],
+  "files": [
+    "src"
+  ],
   "engines": {
     "node": ">=22.18"
   },
   "dependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "@khepri/html": "0.0.1"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

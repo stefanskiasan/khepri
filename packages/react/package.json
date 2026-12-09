@@ -1,0 +1,29 @@
+{
+  "name": "@khepri/react",
+  "version": "0.0.1",
+  "description": "Write Khepri compositions as React components",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "files": ["src"],
+  "dependencies": {
+    "@khepri/core": "0.0.1",
+    "@khepri/vanilla": "0.0.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "sideEffects": false
+}

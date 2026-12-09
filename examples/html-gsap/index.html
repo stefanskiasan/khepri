@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- One element marks the composition: id, fps, duration, size. -->
+  <div class="stage" data-khepri="html-gsap" data-fps="30" data-duration="6s" data-size="16:9">
+    <div class="sun"></div>
+    <h1 class="title" data-prop="title">Khepri × HTML</h1>
+    <p class="subtitle" data-prop="subtitle">plain HTML · GSAP · CSS · video · audio</p>
+
+    <!-- Frame-exact video (decoded by the engine), starts at 2 s, with sound. -->
+    <div class="card" data-start="2s">
+      <video src="assets/clip.mp4" data-start="2s" data-volume="0.6"></video>
+    </div>
+
+    <!-- A plain CSS animation — it follows film time automatically. -->
+    <div class="badge" data-start="3.5s">CSS animation</div>
+
+    <audio src="assets/music.m4a" data-fade-in="0.5s" data-fade-out="1.5s"></audio>
+  </div>
+  <script type="module" src="anim.ts"></script>
+</body>
+</html>

@@ -94,6 +94,13 @@ fn base_args(profile: &Path) -> Vec<String> {
         "--force-device-scale-factor=1",
         "--font-render-hinting=none",
         "--disable-lcd-text",
+        // Paint only once every compositor stage (incl. raster and image
+        // decode) is done, and never draw images as placeholders while they
+        // decode. Without these, `khepri verify` saw flaky anti-aliasing at
+        // rounded clips around images.
+        "--run-all-compositor-stages-before-draw",
+        "--disable-checker-imaging",
+        "--disable-image-animation-resync",
         // Never let background throttling change timing.
         "--disable-background-timer-throttling",
         "--disable-renderer-backgrounding",

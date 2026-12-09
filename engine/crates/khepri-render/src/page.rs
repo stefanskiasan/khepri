@@ -37,12 +37,19 @@ struct PageState {
     errors: Vec<String>,
 }
 
+type FrameKey = (PathBuf, i64);
+
 struct Shared {
     root: PathBuf,
     verbose: bool,
+    ffmpeg: Option<PathBuf>,
     pages: Mutex<HashMap<String, Arc<Mutex<PageState>>>>,
     blocked: Mutex<Vec<String>>,
+    /// Decoded video frames (PNG), bounded.
+    frames: Mutex<HashMap<FrameKey, Arc<Vec<u8>>>>,
 }
+
+const FRAME_CACHE_ENTRIES: usize = 512;
 
 /// A running browser plus the dispatcher.
 pub(crate) struct Engine {
@@ -51,7 +58,12 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub fn start(chrome: &Path, root: PathBuf, verbose: bool) -> Result<Self, RenderError> {
+    pub fn start(
+        chrome: &Path,
+        root: PathBuf,
+        verbose: bool,
+        ffmpeg: Option<PathBuf>,
+    ) -> Result<Self, RenderError> {
         let (browser, events) = Browser::launch(&LaunchOptions {
             executable: chrome.to_path_buf(),
             extra_args: vec![],
@@ -60,8 +72,10 @@ impl Engine {
         let shared = Arc::new(Shared {
             root,
             verbose,
+            ffmpeg,
             pages: Mutex::default(),
             blocked: Mutex::default(),
+            frames: Mutex::default(),
         });
         let cdp = browser.cdp().clone();
         let sh = Arc::clone(&shared);
@@ -110,7 +124,7 @@ impl Engine {
     }
 }
 
-pub(crate) struct Page {
+pub struct Page {
     session: Session,
     state: Arc<Mutex<PageState>>,
     meta: Option<Meta>,
@@ -210,6 +224,12 @@ impl Page {
         )?;
         B64.decode(shot["data"].as_str().unwrap_or_default())
             .map_err(|e| RenderError::Browser(format!("bad screenshot data: {e}")))
+    }
+
+    /// Audio clips the page declared (`window.__khepri.audio`).
+    pub fn audio_manifest(&self) -> Result<Vec<Value>, RenderError> {
+        let v = self.evaluate("window.__khepri.audio ?? []", FRAME_TIMEOUT)?;
+        Ok(v.as_array().cloned().unwrap_or_default())
     }
 
     fn check(&self) -> Result<(), RenderError> {
@@ -313,7 +333,7 @@ fn page_error(shared: &Shared, sid: Option<&str>, msg: String) {
     }
 }
 
-fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Shared) {
+fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Arc<Shared>) {
     for ev in events {
         let sid = ev.session_id.as_deref();
         match ev.method.as_str() {
@@ -391,11 +411,17 @@ fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Shared) {
     }
 }
 
-fn handle_fetch(session: &Session, shared: &Shared, params: &Value) {
+fn handle_fetch(session: &Session, shared: &Arc<Shared>, params: &Value) {
     let Some(id) = params["requestId"].as_str() else {
         return;
     };
     let url = params["request"]["url"].as_str().unwrap_or_default();
+    if let Some((src, seconds)) = serve::parse_video_frame(url) {
+        // Decoding takes a while: never block the dispatcher.
+        let (session, shared, id) = (session.clone(), Arc::clone(shared), id.to_owned());
+        std::thread::spawn(move || serve_video_frame(&session, &shared, &id, &src, seconds));
+        return;
+    }
     let _ = match serve::resolve(&shared.root, url) {
         serve::Resolved::File { path, mime } => match std::fs::read(&path) {
             Ok(body) => {
@@ -423,6 +449,66 @@ fn handle_fetch(session: &Session, shared: &Shared, params: &Value) {
             )
         }
     };
+}
+
+fn fulfill(
+    session: &Session,
+    id: &str,
+    code: u16,
+    mime: &str,
+    body: &[u8],
+) -> Result<Value, CdpError> {
+    session.call(
+        "Fetch.fulfillRequest",
+        json!({ "requestId": id, "responseCode": code, "responseHeaders": [
+            { "name": "Content-Type", "value": mime },
+            { "name": "Cache-Control", "value": "no-store" },
+        ], "body": B64.encode(body) }),
+    )
+}
+
+/// Serves one decoded video frame: 200 PNG, 410 past the end, 404 unknown
+/// source, 500 decode failure (the page turns that into a loud error).
+fn serve_video_frame(session: &Session, shared: &Shared, id: &str, src: &str, seconds: f64) {
+    let serve::Resolved::File { path, .. } = serve::resolve(&shared.root, src) else {
+        let _ = fulfill(session, id, 404, "text/plain", b"video not in bundle");
+        return;
+    };
+    let Some(ffmpeg) = &shared.ffmpeg else {
+        let _ = fulfill(
+            session,
+            id,
+            500,
+            "text/plain",
+            b"ffmpeg is required for video",
+        );
+        return;
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let key = (path.clone(), (seconds * 1_000_000.0).round() as i64);
+    if let Some(png) = lock(&shared.frames).get(&key).cloned() {
+        let _ = fulfill(session, id, 200, "image/png", &png);
+        return;
+    }
+    match khepri_encode::media::extract_frame(ffmpeg, &path, seconds) {
+        Ok(khepri_encode::media::Frame::Png(png)) => {
+            let png = Arc::new(png);
+            {
+                let mut cache = lock(&shared.frames);
+                if cache.len() >= FRAME_CACHE_ENTRIES {
+                    cache.clear();
+                }
+                cache.insert(key, Arc::clone(&png));
+            }
+            let _ = fulfill(session, id, 200, "image/png", &png);
+        }
+        Ok(khepri_encode::media::Frame::PastEnd) => {
+            let _ = fulfill(session, id, 410, "text/plain", b"past the end of the video");
+        }
+        Err(e) => {
+            let _ = fulfill(session, id, 500, "text/plain", e.to_string().as_bytes());
+        }
+    }
 }
 
 fn not_found(session: &Session, id: &str) -> Result<Value, CdpError> {

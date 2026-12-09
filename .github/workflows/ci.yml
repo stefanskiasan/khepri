@@ -71,8 +71,11 @@ jobs:
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - run: engine/target/release/khepri browser install
       - run: npm ci --ignore-scripts
-      - name: Verify determinism
-        run: npm run khepri -- verify examples/hello/video.ts
+      - name: Verify determinism (vanilla, React + video, HTML + GSAP)
+        run: |
+          npm run khepri -- verify examples/hello/video.ts
+          npm run khepri -- verify examples/react/video.tsx
+          npm run khepri -- verify examples/html-gsap/index.html
       - name: Render example (4 pages)
         run: npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
       - name: Check output
@@ -80,3 +83,10 @@ jobs:
           frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 hello.mp4)
           test "$frames" = "150" || { echo "expected 150 frames, got $frames"; exit 1; }
           ffprobe -v error -show_entries stream=color_primaries -of csv=p=0 hello.mp4 | grep -q bt709
+      - name: Render React example with audio and check loudness
+        run: |
+          npm run khepri -- render examples/react/video.tsx -o react.mp4
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 react.mp4 | grep -q aac
+          lufs=$(ffmpeg -hide_banner -i react.mp4 -af ebur128 -f null - 2>&1 | grep -E '^\s+I:' | tail -1 | awk '{print $2}')
+          echo "integrated loudness: $lufs LUFS"
+          awk -v l="$lufs" 'BEGIN { exit !(l > -15 && l < -13) }'

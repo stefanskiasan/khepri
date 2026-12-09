@@ -158,30 +158,50 @@
   };
 
   // ---- animations ----------------------------------------------------------
-  const firstSeen = new WeakMap();
+  // Start times are keyed by (element, animation name) for CSS animations and
+  // (element, property) for CSS transitions — not by object identity, because
+  // resetting the paint state (display: none) re-creates CSS animations.
+  const starts = new WeakMap(); // target → Map(key → film time)
+  const objectStarts = new WeakMap(); // Web Animations (Element.animate)
+  const startOf = (a) => {
+    const target = a.effect && a.effect.target;
+    let key = null;
+    if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) key = `a:${a.animationName}`;
+    else if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) key = `t:${a.transitionProperty}`;
+    if (!target || key === null) {
+      if (!objectStarts.has(a)) objectStarts.set(a, now);
+      return objectStarts.get(a);
+    }
+    const pseudo = (a.effect.pseudoElement || '') + key;
+    let m = starts.get(target);
+    if (!m) starts.set(target, (m = new Map()));
+    if (!m.has(pseudo)) m.set(pseudo, now);
+    return m.get(pseudo);
+  };
   const syncAnimations = () => {
     for (const a of document.getAnimations()) {
-      if (!firstSeen.has(a)) firstSeen.set(a, now);
+      const start = startOf(a);
       a.pause();
-      a.currentTime = now - firstSeen.get(a);
+      a.currentTime = now - start;
     }
   };
 
   // ---- canonical paint state --------------------------------------------------
   // Chrome keeps paint/raster state that depends on which frames were drawn
   // before (e.g. text-shadow under a previously animated opacity differs by
-  // 1/255 in 8-bit). Briefly promoting the root discards that history, so a
-  // frame renders exactly as it would in a fresh page — required for
-  // order-independent, parallel and distributed rendering. Found by
-  // `khepri verify`; see docs/ARCHITEKTUR.md.
+  // 1/255 in 8-bit; a layer that was scaled keeps clipping text overhang).
+  // Briefly taking the whole document out of rendering (display: none)
+  // discards that history, so a frame renders exactly as it would in a fresh
+  // page — required for order-independent, parallel and distributed
+  // rendering. Found by `khepri verify`; see docs/ARCHITEKTUR.md.
   const resetPaintState = () => {
     const r = document.documentElement;
-    const prev = r.style.getPropertyValue('will-change');
-    const prio = r.style.getPropertyPriority('will-change');
-    r.style.setProperty('will-change', 'transform', 'important');
+    const prev = r.style.getPropertyValue('display');
+    const prio = r.style.getPropertyPriority('display');
+    r.style.setProperty('display', 'none', 'important');
     void r.offsetHeight;
-    if (prev) r.style.setProperty('will-change', prev, prio);
-    else r.style.removeProperty('will-change');
+    if (prev) r.style.setProperty('display', prev, prio);
+    else r.style.removeProperty('display');
     void r.offsetHeight;
   };
 
@@ -202,7 +222,7 @@
       reseed('start');
       // Animations that exist when film time starts begin at t = 0, no
       // matter which frame a page renders first.
-      for (const a of document.getAnimations()) firstSeen.set(a, 0);
+      for (const a of document.getAnimations()) startOf(a);
     },
     /** Moves to `ms` (film time), draws `frame`, settles. */
     async frame(ms, frame) {
@@ -213,8 +233,8 @@
       const queue = rafQueue;
       rafQueue = [];
       for (const r of queue) r.cb(now);
-      syncAnimations();
       resetPaintState();
+      syncAnimations();
     },
   };
   Object.defineProperty(window, '__khepriClock', { value: Object.freeze(api), configurable: false, writable: false });

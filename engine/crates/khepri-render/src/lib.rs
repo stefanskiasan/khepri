@@ -77,6 +77,8 @@ pub struct Source {
     /// Seed for Math.random / crypto inside the page.
     pub seed: String,
     pub verbose: bool,
+    /// Needed to decode video frames for the page.
+    pub ffmpeg: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +91,8 @@ pub struct RenderOptions {
     pub crf: u8,
     /// Number of pages rendering in parallel.
     pub concurrency: usize,
+    /// Loudness normalization target (None: keep the mix as is).
+    pub loudness: Option<khepri_audio::Target>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +102,16 @@ pub struct RenderReport {
     pub concurrency: usize,
     pub elapsed: Duration,
     pub blocked_requests: Vec<String>,
+    pub audio: Option<AudioReport>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AudioReport {
+    pub clips: usize,
+    /// Integrated loudness of the raw mix (LUFS), if measured.
+    pub measured_lufs: Option<f64>,
+    /// Target it was normalized to (LUFS), if any.
+    pub target_lufs: Option<f64>,
 }
 
 /// A sensible default: half the cores, 1..=8.
@@ -133,10 +147,135 @@ fn check_range(range: &Range<u64>, meta: &Meta) -> Result<(), RenderError> {
     Ok(())
 }
 
+fn num(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite())
+}
+
+/// Turns page audio manifests into clips (deduplicated, sorted for a stable
+/// mix order) and shifts them to the rendered window.
+fn collect_clips(
+    root: &Path,
+    manifests: &[Value],
+    offset: f64,
+) -> Result<Vec<khepri_audio::Clip>, RenderError> {
+    let mut unique: Vec<String> = manifests.iter().map(Value::to_string).collect();
+    unique.sort();
+    unique.dedup();
+    let mut clips = Vec::new();
+    for raw in unique {
+        let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        let src = v["src"].as_str().unwrap_or_default();
+        let serve::Resolved::File { path, .. } = serve::resolve(root, src) else {
+            return Err(RenderError::Bundle(format!(
+                "audio source {src} is not in the bundle"
+            )));
+        };
+        let clip = khepri_audio::Clip {
+            path,
+            start: num(&v, "start").unwrap_or(0.0),
+            trim_start: num(&v, "trimStart").unwrap_or(0.0).max(0.0),
+            duration: num(&v, "duration").filter(|d| *d > 0.0),
+            volume: num(&v, "volume").unwrap_or(1.0).max(0.0),
+            fade_in: num(&v, "fadeIn").unwrap_or(0.0).max(0.0),
+            fade_out: num(&v, "fadeOut").unwrap_or(0.0).max(0.0),
+        };
+        if let Some(c) = clip.shifted(offset) {
+            clips.push(c);
+        }
+    }
+    Ok(clips)
+}
+
+fn sibling(output: &Path, suffix: &str) -> PathBuf {
+    let name = output
+        .file_name()
+        .map_or_else(|| "out".into(), |n| n.to_string_lossy().into_owned());
+    output.with_file_name(format!(".{name}.{suffix}"))
+}
+
+/// Captures `range` with all pages (round-robin) and feeds the encoder in
+/// order. Bounded channels keep memory flat; dropping the receivers on an
+/// early return unblocks the workers.
+fn capture_frames(
+    pages: &[page::Page],
+    range: &Range<u64>,
+    encoder: &mut Encoder,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<(), RenderError> {
+    let n = pages.len();
+    let total = range.end - range.start;
+    std::thread::scope(|s| {
+        let mut receivers = Vec::with_capacity(n);
+        for (w, page) in pages.iter().enumerate() {
+            let (tx, rx) = mpsc::sync_channel::<Result<Vec<u8>, RenderError>>(2);
+            receivers.push(rx);
+            let frames = range.clone().skip(w).step_by(n);
+            s.spawn(move || {
+                for frame in frames {
+                    let shot = page.capture(frame);
+                    let failed = shot.is_err();
+                    if tx.send(shot).is_err() || failed {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut collect = move |encoder: &mut Encoder| -> Result<(), RenderError> {
+            for i in 0..total {
+                let rx = &receivers[usize::try_from(i).unwrap_or(0) % n];
+                let png = rx
+                    .recv()
+                    .map_err(|_| RenderError::Browser("a render worker stopped".into()))??;
+                encoder.push_png(&png)?;
+                progress(i + 1, total);
+            }
+            Ok(())
+        };
+        collect(encoder)
+    })
+}
+
+/// Mixes and muxes audio (or just moves the silent video into place).
+fn finish_audio(
+    opts: &RenderOptions,
+    clips: &[khepri_audio::Clip],
+    seconds: f64,
+    video_tmp: &Path,
+    audio_tmp: &Path,
+) -> Result<Option<AudioReport>, RenderError> {
+    if clips.is_empty() {
+        std::fs::rename(video_tmp, &opts.output)
+            .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
+        return Ok(None);
+    }
+    khepri_audio::mix(&opts.ffmpeg, clips, seconds, audio_tmp)?;
+    let measured = match opts.loudness {
+        Some(t) => khepri_audio::measure(&opts.ffmpeg, audio_tmp, t)?,
+        None => None,
+    };
+    let filter = measured
+        .zip(opts.loudness)
+        .map(|(m, t)| khepri_audio::normalize_filter(&m, t));
+    khepri_encode::media::mux_audio(
+        &opts.ffmpeg,
+        video_tmp,
+        audio_tmp,
+        filter.as_deref(),
+        seconds,
+        &opts.output,
+    )?;
+    Ok(Some(AudioReport {
+        clips: clips.len(),
+        measured_lufs: measured.map(|m| m.integrated),
+        target_lufs: filter.and(opts.loudness).map(|t| t.lufs),
+    }))
+}
+
 /// Renders to a video file. `progress` gets (done, total).
 ///
 /// Frames are assigned round-robin to `concurrency` pages and re-ordered
-/// through bounded channels, so memory stays flat for long videos.
+/// through bounded channels, so memory stays flat for long videos. Audio
+/// declared by the composition is mixed offline afterwards and normalized.
 ///
 /// # Errors
 /// Any browser, page, or encoder failure aborts the render; partial output is
@@ -148,8 +287,15 @@ pub fn render(
     let started = Instant::now();
     let src = &opts.source;
     let root = bundle_root(&src.bundle)?;
-    let engine = Engine::start(&src.chrome, root, src.verbose)?;
+    let engine = Engine::start(
+        &src.chrome,
+        root.clone(),
+        src.verbose,
+        Some(opts.ffmpeg.clone()),
+    )?;
     let props = src.props.clone().unwrap_or(Value::Null);
+    let video_tmp = sibling(&opts.output, "video.mp4");
+    let audio_tmp = sibling(&opts.output, "audio.wav");
 
     let result = (|| {
         let first = engine.open_page(&props, &src.seed)?;
@@ -169,45 +315,14 @@ pub fn render(
         let mut encoder = Encoder::spawn(
             &opts.ffmpeg,
             &EncodeOptions {
-                output: opts.output.clone(),
+                output: video_tmp.clone(),
                 fps: meta.fps,
                 codec: Codec::H264,
                 crf: opts.crf,
             },
         )?;
 
-        let outcome = std::thread::scope(|s| {
-            let mut receivers = Vec::with_capacity(n);
-            for (w, page) in pages.iter().enumerate() {
-                let (tx, rx) = mpsc::sync_channel::<Result<Vec<u8>, RenderError>>(2);
-                receivers.push(rx);
-                let frames = range.clone().skip(w).step_by(n);
-                s.spawn(move || {
-                    for frame in frames {
-                        let shot = page.capture(frame);
-                        let failed = shot.is_err();
-                        if tx.send(shot).is_err() || failed {
-                            break;
-                        }
-                    }
-                });
-            }
-            // Receivers are moved in and dropped on return, which unblocks
-            // workers if we stop early.
-            let mut collect = move |encoder: &mut Encoder| -> Result<(), RenderError> {
-                for i in 0..total {
-                    let rx = &receivers[usize::try_from(i).unwrap_or(0) % n];
-                    let png = rx
-                        .recv()
-                        .map_err(|_| RenderError::Browser("a render worker stopped".into()))??;
-                    encoder.push_png(&png)?;
-                    progress(i + 1, total);
-                }
-                Ok(())
-            };
-            collect(&mut encoder)
-        });
-
+        let outcome = capture_frames(&pages, &range, &mut encoder, &mut progress);
         match outcome {
             Ok(()) => encoder.finish()?,
             Err(RenderError::Encode(e)) => {
@@ -222,18 +337,32 @@ pub fn render(
                 return Err(e);
             }
         }
-        Ok((meta, total, n))
+
+        // Audio: every page saw some frames, so union what they declared.
+        let mut manifests = Vec::new();
+        for page in &pages {
+            manifests.extend(page.audio_manifest()?);
+        }
+        let fps = meta.fps.as_rational().to_f64();
+        #[allow(clippy::cast_precision_loss)]
+        let (offset, seconds) = (range.start as f64 / fps, total as f64 / fps);
+        let clips = collect_clips(&root, &manifests, offset)?;
+        let audio = finish_audio(opts, &clips, seconds, &video_tmp, &audio_tmp)?;
+        Ok((meta, total, n, audio))
     })();
 
     let blocked = engine.blocked();
     engine.close();
+    let _ = std::fs::remove_file(&video_tmp);
+    let _ = std::fs::remove_file(&audio_tmp);
     match result {
-        Ok((meta, frames, concurrency)) => Ok(RenderReport {
+        Ok((meta, frames, concurrency, audio)) => Ok(RenderReport {
             meta,
             frames,
             concurrency,
             elapsed: started.elapsed(),
             blocked_requests: blocked,
+            audio,
         }),
         Err(e) => {
             let _ = std::fs::remove_file(&opts.output);
@@ -301,7 +430,7 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let props = src.props.clone().unwrap_or(Value::Null);
 
     // Pass A: ascending, then repeat the first frame.
-    let engine = Engine::start(&src.chrome, root.clone(), src.verbose)?;
+    let engine = Engine::start(&src.chrome, root.clone(), src.verbose, src.ffmpeg.clone())?;
     let pass_a = (|| {
         let page = engine.open_page(&props, &src.seed)?;
         let meta = page.meta().clone();
@@ -319,7 +448,7 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let (meta, frames, shots_a, repeat) = pass_a?;
 
     // Pass B: a fresh browser, descending order.
-    let engine = Engine::start(&src.chrome, root, src.verbose)?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
     let pass_b = (|| {
         let page = engine.open_page(&props, &src.seed)?;
         let mut shots = vec![Vec::new(); frames.len()];

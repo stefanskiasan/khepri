@@ -15,6 +15,7 @@ khepri-cdp = { path = "crates/khepri-cdp" }
 khepri-browser = { path = "crates/khepri-browser" }
 khepri-encode = { path = "crates/khepri-encode" }
 khepri-render = { path = "crates/khepri-render" }
+khepri-audio = { path = "crates/khepri-audio" }
 serde_json = "1.0.157"
 base64 = "0.23.1"
 sha2 = "0.11.3"

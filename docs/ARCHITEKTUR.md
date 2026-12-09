@@ -192,7 +192,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M0: Gerüst** ✅ | pnpm-Monorepo, TypeScript, Vitest, Lint, CI mit SBOM und Provenance, Apache-2.0, CONTRIBUTING, SECURITY.md | Leeres, sauberes Repo |
 | **M1: „Hello Khepri“** ✅ (09.12.2026) | `core` (Zeit, Komposition, Sequenzen, Schema), `vanilla`-Adapter, Renderer mit Chrome-Screenshot (PNG) → FFmpeg → MP4, CLI `khepri render` | Erstes MP4 aus Code |
 | **M2: Reproduzierbarkeit** ✅ (09.12.2026, ohne `beginFrame`) | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
-| **M3: Adapter und Medien** | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
+| **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
@@ -207,10 +207,19 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 - **Reproduzierbar ohne Khepri:** Der Effekt tritt in reinem Chrome auf, mit und ohne GPU und unabhängig von `--disable-partial-raster`.
 - **Folgen:** Jedes Chrome-basierte Werkzeug, das Abschnitte ohne Vorgeschichte rendert (Lambda-Abschnitte, parallele Worker), erzeugt dadurch potenziell Nähte.
 
-**Lösung in Khepri:** Vor jeder Aufnahme setzt die Uhr kurz `will-change: transform` auf `<html>` und entfernt es wieder.
-- Chrome verwirft damit den historischen Paint-Zustand. Jedes Bild ist pixelgleich mit einem frischen Render.
-- Die Kosten sind kaum messbar (etwa 4 %).
-- `contain: paint` funktioniert ebenfalls. `display: none` funktioniert auch, startet aber CSS-Animationen neu. `isolation` und `filter` auf `<html>` helfen nicht.
+**Lösung in Khepri (seit M3):** Vor jeder Aufnahme nimmt die Uhr das ganze Dokument kurz aus dem Rendering (`display: none` auf `<html>`) und setzt es wieder ein.
+- Chrome verwirft damit den gesamten historischen Paint- und Compositor-Zustand, auch den von Kind-Ebenen. Jedes Bild ist pixelgleich mit einem frischen Render.
+- CSS-Animationen werden dabei neu erzeugt. Deshalb verfolgt die Uhr Startzeiten über (Element, Animationsname) bzw. (Element, Transition-Eigenschaft) statt über die Objekt-Identität und synchronisiert sie nach dem Reset.
+- Kosten: etwa 18 % Tempo (Hello-Beispiel). Das ist ein Optimierungskandidat.
+- In M2 genügte `will-change: transform` auf `<html>`. Das versagt aber, sobald eine *Kind*-Ebene skaliert war: Chrome behält deren Raster-Maßstab und schneidet z. B. Glyphen-Überhänge ab (gefunden mit dem GSAP-Beispiel).
+
+### Weitere Funde aus M3
+
+- **Bild-Dekodier-Timing:** `<img>` in abgerundeten Containern wurde je nach Dekodier-Zeitpunkt unterschiedlich kompositiert, mit Kanten-Abweichungen bis 41/255.
+  - Behoben durch `--run-all-compositor-stages-before-draw`, `--disable-checker-imaging` und `--disable-image-animation-resync`.
+  - Zusätzlich zeichnen Videobilder in ein `<canvas>`, nach vollständigem `createImageBitmap()`. Seitdem gab es 8 von 8 grüne `verify`-Läufe.
+- **GSAP:** Die *globale* Timeline darf nicht direkt gespult werden. Kind-Timelines starten minimal nach 0, beim Zurückspulen fehlt dann der `from()`-Startzustand. Der HTML-Adapter übernimmt deshalb alles mit `gsap.exportRoot()` in eine pausierte Timeline, spielt sie einmal durch (initialisiert alle Tweens in Timeline-Reihenfolge) und spult nur diese.
+- **Audio-Sicherheit:** `apad` ohne Begrenzung erzeugt unendlich viel Stille. Ein Testlauf schrieb in 10 Minuten eine nominell 1,27 TB große WAV-Datei. Jetzt gilt `apad=whole_dur` plus `-t` als harte Obergrenze, mit Regressionstest.
 - Reproduktion: `docs/experiments/paint-history.mjs`.
 
 ### Erzwungene Reproduzierbarkeit (Stand M2)
@@ -229,7 +238,16 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Paint-Vorgeschichte | Pro Bild zurückgesetzt (siehe oben) |
 | Bewiesen durch | `khepri verify`: zwei frische Browser, entgegengesetzte Reihenfolge, dazu eine Wiederholung, Pixel-Hash-Vergleich |
 
-**Noch offen:** `beginFrame` (nur Linux), `AudioContext` (kommt mit Audio in M3), iframes mit eigener Uhr, Schutz vor System-Schriften (Lint).
+**Noch offen:** `beginFrame` (nur Linux), `AudioContext` in der Seite, iframes mit eigener Uhr, Schutz vor System-Schriften (Lint), schnellerer Video-Decoder (aktuell ein FFmpeg-Prozess pro Bild).
+
+### Medien und Audio (Stand M3)
+
+| Thema | Umsetzung |
+|---|---|
+| Video | Die Engine dekodiert mit FFmpeg (`/__khepri/video-frame`, nur Bundle-Dateien, Format- und Protokoll-Whitelist). Die Seite zeichnet ins `<canvas>`. Bildgenau geprüft mit einem Zähler-Clip. |
+| Audio | Wird deklariert (`audio()`, `<Audio>`, `<audio>`, Video-Ton) und offline gemischt (`amix normalize=0`, Fades, Trim, Offsets). Partielle Renderings werden korrekt verschoben. |
+| Lautheit | Zwei Durchläufe `loudnorm` (linear), Standard −14 LUFS / −1 dBTP, `--loudness -23` für EBU R128 Broadcast, `off` möglich |
+| Determinismus | Das komplette MP4 inklusive Ton ist mit 1 und 8 Tabs bit-identisch (React- und HTML-Beispiel) |
 
 ## 6. Offene Entscheidungen
 

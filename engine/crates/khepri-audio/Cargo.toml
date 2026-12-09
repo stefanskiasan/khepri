@@ -1,0 +1,15 @@
+[package]
+name = "khepri-audio"
+description = "Deterministic offline audio mixing and EBU R128 loudness for Khepri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+khepri-encode.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

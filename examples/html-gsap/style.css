@@ -1,0 +1,28 @@
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+}
+.stage {
+  font-family: 'Inter', sans-serif;
+  background: linear-gradient(160deg, #0d1b3d, #3a1458 60%, #6b1f4a);
+  color: #fff;
+}
+.sun {
+  position: absolute; width: 900px; height: 900px; left: 1300px; top: -380px; border-radius: 50%;
+  background: conic-gradient(from 0deg, #ffb000, #ff5e3a, #ffb000, #ffd36b, #ffb000);
+  filter: blur(2px); opacity: .85;
+}
+.title { position: absolute; left: 140px; top: 260px; margin: 0; font-size: 130px; font-weight: 800; letter-spacing: -4px; }
+.subtitle { position: absolute; left: 146px; top: 430px; margin: 0; font-size: 38px; opacity: .85; }
+.card {
+  position: absolute; left: 1060px; top: 560px; width: 720px; height: 405px;
+  border-radius: 26px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 0 6px #ffb000;
+}
+.card > div { position: absolute; inset: 0; }
+.badge {
+  position: absolute; left: 146px; top: 640px; padding: 18px 30px; border-radius: 999px;
+  background: #ffb000; color: #1a0b2e; font-size: 34px; font-weight: 700;
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+@keyframes pulse { from { transform: scale(1); } to { transform: scale(1.12) rotate(-3deg); } }

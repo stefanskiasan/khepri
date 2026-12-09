@@ -64,6 +64,10 @@ export async function withHold<T>(label: string, work: Promise<T> | (() => Promi
   const release = hold(label, options);
   try {
     return await (typeof work === 'function' ? work() : work);
+  } catch (e) {
+    // A failed load must fail the frame, even if nobody awaits this promise.
+    failure ??= e instanceof Error ? e : new Error(String(e));
+    throw e;
   } finally {
     release();
   }
@@ -74,6 +78,13 @@ export function holdsSettled(): Promise<void> {
   if (failure) return Promise.reject(failure);
   if (pending.size === 0) return Promise.resolve();
   return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
+}
+
+/** @internal Test helper: forget all holds and failures. */
+export function __resetHolds(): void {
+  pending.clear();
+  failure = null;
+  waiters = [];
 }
 
 /** Labels of currently open holds (for diagnostics). */

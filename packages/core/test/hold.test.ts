@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hold, holdsSettled, openHolds, withHold } from '../src/index.ts';
+import { __resetHolds } from '../src/hold.ts';
 
 test('settles immediately without holds, waits for releases otherwise', async () => {
   await holdsSettled();
@@ -18,10 +19,12 @@ test('settles immediately without holds, waits for releases otherwise', async ()
   assert.equal(settled, true);
 });
 
-test('withHold releases even when the work fails', async () => {
+test('withHold releases on failure and fails the frame loudly', async () => {
+  assert.equal(await withHold('ok', async () => 42), 42);
   await assert.rejects(withHold('data', Promise.reject(new Error('boom'))), /boom/);
   assert.deepEqual(openHolds(), []);
-  assert.equal(await withHold('ok', async () => 42), 42);
+  await assert.rejects(holdsSettled(), /boom/);
+  __resetHolds();
 });
 
 // Must run last: a timeout is a permanent failure for the page.

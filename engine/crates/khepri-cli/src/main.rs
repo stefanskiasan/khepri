@@ -17,6 +17,7 @@ COMMANDS:
         -o, --output <FILE>       Output file                [default: out.mp4]
         -j, --concurrency <N>     Pages rendering in parallel [default: half the cores, max 8]
             --crf <N>             Quality, lower is better    [default: 18]
+            --loudness <LUFS|off> Normalize audio (two-pass)  [default: -14; broadcast: -23]
     verify <BUNDLE_DIR>   Prove frames are reproducible (two fresh browsers,
                           opposite orders, plus a repeat) — exits 1 on mismatch
             --samples <N>         Frames to check             [default: 24]
@@ -179,6 +180,7 @@ impl Common {
             props: self.props,
             seed: self.seed.unwrap_or_else(|| "khepri".into()),
             verbose: self.verbose,
+            ffmpeg: khepri_encode::find_ffmpeg(),
         })
     }
 }
@@ -197,6 +199,7 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut output = PathBuf::from("out.mp4");
     let mut crf: u8 = 18;
     let mut concurrency = khepri_render::default_concurrency();
+    let mut loudness = Some(khepri_audio::Target::default());
     while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
         if common.take(&arg, parser)? {
             continue;
@@ -209,6 +212,22 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
             }
             Arg::Long(l) if l == "concurrency" => {
                 concurrency = parse_num::<usize>(parser, "--concurrency")?.clamp(1, 64);
+            }
+            Arg::Long(l) if l == "loudness" => {
+                let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
+                loudness = if v == "off" {
+                    None
+                } else {
+                    let lufs: f64 = v
+                        .parse()
+                        .ok()
+                        .filter(|x: &f64| (-70.0..=-5.0).contains(x))
+                        .ok_or("--loudness expects LUFS between -70 and -5, or `off`")?;
+                    Some(khepri_audio::Target {
+                        lufs,
+                        ..khepri_audio::Target::default()
+                    })
+                };
             }
             Arg::Long(l) if l == "crf" => {
                 crf = parse_num(parser, "--crf")?;
@@ -231,6 +250,7 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         frames,
         crf,
         concurrency,
+        loudness,
     };
     let mut last = std::time::Instant::now();
     let report = khepri_render::render(&opts, |done, total| {
@@ -258,6 +278,15 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         report.meta.fps.as_rational(),
         report.concurrency,
     );
+    if let Some(a) = &report.audio {
+        match (a.measured_lufs, a.target_lufs) {
+            (Some(m), Some(t)) => eprintln!(
+                "♪ {} audio clip(s) mixed, loudness {m:.1} → {t:.1} LUFS (EBU R128, two-pass)",
+                a.clips
+            ),
+            _ => eprintln!("♪ {} audio clip(s) mixed (loudness unchanged)", a.clips),
+        }
+    }
     print_blocked(&report.blocked_requests);
     Ok(ExitCode::SUCCESS)
 }

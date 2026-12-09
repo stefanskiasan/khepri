@@ -3,6 +3,8 @@
  * engine. Version 1. Keep in sync with `engine/crates/khepri-render`.
  */
 
+import type { AudioClip } from './audio.ts';
+
 export const PAGE_PROTOCOL = 1 as const;
 
 export interface PageMeta {
@@ -21,6 +23,8 @@ export interface KhepriPage {
   readonly ready: Promise<void>;
   /** Draws `frame` and resolves once it is fully painted. */
   seek(frame: number): Promise<void>;
+  /** Declared audio clips with absolute `src` URLs (read after rendering). */
+  readonly audio?: readonly AudioClip[];
 }
 
 declare global {

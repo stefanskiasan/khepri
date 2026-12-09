@@ -7,7 +7,10 @@
  */
 
 import {
+  audio,
+  audioClips,
   holdsSettled,
+  withHold,
   PAGE_PROTOCOL,
   Rational,
   resolveProps,
@@ -46,6 +49,8 @@ export interface MountOptions<Props, State> {
   render: (ctx: FrameContext<Props, State>) => void | Promise<void>;
   /** Which of the composition's sizes to render (default 0). */
   sizeIndex?: number;
+  /** Use an existing element as the root instead of creating one. */
+  root?: HTMLElement;
 }
 
 /** Mounts a composition and registers it with the Khepri engine. */
@@ -58,7 +63,7 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
   if (!sizeSpec) throw new RangeError(`composition "${comp.id}" has no size #${options.sizeIndex}`);
   const { width, height } = resolveSize(sizeSpec);
 
-  const root = document.createElement('div');
+  const root = options.root ?? document.createElement('div');
   root.dataset.khepriRoot = comp.id;
   Object.assign(root.style, {
     position: 'relative',
@@ -68,7 +73,7 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
   });
   document.documentElement.style.margin = '0';
   document.body.style.margin = '0';
-  document.body.appendChild(root);
+  if (!root.isConnected) document.body.appendChild(root);
 
   let env: Env<Props> | undefined;
   let state: State;
@@ -100,6 +105,9 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
       height,
     }),
     ready,
+    get audio() {
+      return audioClips().map((c) => ({ ...c, src: new URL(c.src, location.href).href }));
+    },
     async seek(frame: number) {
       await ready;
       if (!Number.isSafeInteger(frame) || frame < 0 || frame >= comp.durationInFrames) {
@@ -120,4 +128,110 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
   };
   Object.defineProperty(window, '__khepri', { value: page, configurable: false, writable: false });
   return page;
+}
+
+// ---- video ---------------------------------------------------------------
+
+export interface VideoOptions {
+  /** Video URL inside the bundle (import the file to get one). */
+  src: string;
+  /** Composition time (seconds) at which the video's first frame shows. */
+  start?: number;
+  /** Seconds skipped at the beginning of the file. */
+  trimStart?: number;
+  /** 2 = twice as fast. Audio requires 1. */
+  playbackRate?: number;
+  /** Add the video's sound to the mix. Default false. */
+  withAudio?: boolean;
+  volume?: number;
+  fit?: 'cover' | 'contain' | 'fill';
+}
+
+export interface VideoHandle {
+  readonly el: HTMLCanvasElement;
+  /** Shows the frame for composition time `seconds`. */
+  seek(seconds: number): Promise<void>;
+  dispose(): void;
+}
+
+/** URL of the engine-decoded frame of `src` at `seconds` (file time). */
+export function videoFrameUrl(src: string, seconds: number): string {
+  const abs = new URL(src, location.href).href;
+  return `/__khepri/video-frame?src=${encodeURIComponent(abs)}&t=${seconds.toFixed(6)}`;
+}
+
+/** Draws `bmp` into `ctx` like CSS object-fit. */
+function drawFitted(ctx: CanvasRenderingContext2D, bmp: ImageBitmap, fit: 'cover' | 'contain' | 'fill'): void {
+  const { width: cw, height: ch } = ctx.canvas;
+  ctx.clearRect(0, 0, cw, ch);
+  if (fit === 'fill') {
+    ctx.drawImage(bmp, 0, 0, cw, ch);
+    return;
+  }
+  const scale = fit === 'cover' ? Math.max(cw / bmp.width, ch / bmp.height) : Math.min(cw / bmp.width, ch / bmp.height);
+  const w = bmp.width * scale;
+  const h = bmp.height * scale;
+  ctx.drawImage(bmp, (cw - w) / 2, (ch - h) / 2, w, h);
+}
+
+/**
+ * A frame-exact video. Frames are decoded by the Khepri engine (FFmpeg), not
+ * by the browser's <video>, so they are exact and identical on every machine.
+ * They are drawn into a <canvas> after a complete decode, which avoids
+ * Chrome's timing-dependent image compositing.
+ */
+export function createVideo(parent: HTMLElement, options: VideoOptions): VideoHandle {
+  const start = options.start ?? 0;
+  const trim = options.trimStart ?? 0;
+  const rate = options.playbackRate ?? 1;
+  const fit = options.fit ?? 'cover';
+  if (!(rate > 0)) throw new RangeError('createVideo(): playbackRate must be > 0');
+  if (options.withAudio) {
+    if (rate !== 1) throw new Error('createVideo(): withAudio requires playbackRate 1');
+    audio({ src: options.src, start, trimStart: trim, volume: options.volume ?? 1 });
+  }
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', visibility: 'hidden' });
+  parent.append(canvas);
+  const ctx = canvas.getContext('2d', { alpha: true })!;
+  let shown = '';
+
+  return {
+    el: canvas,
+    async seek(seconds: number) {
+      const local = (seconds - start) * rate + trim;
+      if (local < 0) {
+        canvas.style.visibility = 'hidden';
+        return;
+      }
+      // Layout size (unaffected by transforms) in CSS pixels; DPR is 1.
+      const w = Math.max(1, Math.round(canvas.offsetWidth));
+      const h = Math.max(1, Math.round(canvas.offsetHeight));
+      const key = `${local.toFixed(6)}@${w}x${h}`;
+      if (key === shown) return;
+      shown = key;
+      await withHold(`video ${options.src} @ ${local.toFixed(3)}s`, async () => {
+        const res = await fetch(videoFrameUrl(options.src, local));
+        if (res.status === 410) {
+          canvas.style.visibility = 'hidden'; // past the end, like an ended <video>
+          return;
+        }
+        if (!res.ok) throw new Error(`video ${options.src} at ${local.toFixed(3)}s: ${res.status} ${await res.text()}`);
+        const bmp = await createImageBitmap(await res.blob());
+        try {
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+          }
+          drawFitted(ctx, bmp, fit);
+        } finally {
+          bmp.close();
+        }
+        canvas.style.visibility = 'visible';
+      });
+    },
+    dispose() {
+      canvas.remove();
+    },
+  };
 }

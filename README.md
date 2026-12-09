@@ -8,9 +8,10 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M2 — enforced determinism.** Virtual clock, seeded randomness,
-> paused CSS animations, embedded fonts, parallel rendering (bit-identical to
-> single-page), and `khepri verify` to prove it. macOS/Linux.
+> ⚠️ **Status: M3 — adapters & media.** Vanilla, **React** and **plain HTML + GSAP**
+> compositions; frame-exact video (engine-decoded); audio mixed offline with
+> two-pass EBU R128 loudness. Enforced determinism, parallel rendering
+> (bit-identical incl. audio) and `khepri verify`. macOS/Linux.
 > See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
 
 ## Quick start
@@ -21,6 +22,8 @@ cargo build --release --manifest-path engine/Cargo.toml
 engine/target/release/khepri browser install     # pinned + SHA-256 verified
 npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
 npm run khepri -- verify examples/hello/video.ts   # proves pixel-identical re-renders
+npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + video + music
+npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
 npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 
@@ -70,14 +73,19 @@ engine/            Rust workspace (khepri-engine): CDP, capture, encode, audio, 
   crates/khepri-time     exact rational time (shared corpus with the TS SDK)
   crates/khepri-cdp      minimal CDP client (pipe transport, no debugging port)
   crates/khepri-browser  pinned, hash-verified chrome-headless-shell; hardened launch
-  crates/khepri-encode   FFmpeg backend (protocol whitelist, BT.709 color)
+  crates/khepri-encode   FFmpeg backend (protocol/format whitelists, BT.709), frame extraction, muxing
+  crates/khepri-audio    offline mix, fades, two-pass loudness (EBU R128)
   crates/khepri-render   serve-via-CDP-Fetch (network denied), seek, capture, encode
   crates/khepri-cli      the `khepri` binary
 packages/core      @khepri/core — compositions, schemas, exact time, animation
 packages/vanilla   @khepri/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
+packages/react     @khepri/react — React adapter (Sequence, Video, Audio, Img, hooks)
+packages/html      @khepri/html — plain HTML + GSAP/CSS animations, <video>, <audio>
 packages/fonts     @khepri/fonts — embedded fonts (Inter 4.1, OFL)
 packages/cli       @khepri/cli — bundles with esbuild, drives the engine
-examples/hello     the scarab rolls the sun across the sky
+examples/hello     the scarab rolls the sun across the sky (vanilla)
+examples/react     sequences, frame-exact video with sound, music (React)
+examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio
 spec/              cross-language conformance corpora
 docs/              architecture (German) and
 ```

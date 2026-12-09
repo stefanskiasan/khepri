@@ -287,6 +287,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "khepri-audio"
+version = "0.0.1"
+dependencies = [
+ "khepri-encode",
+ "serde_json",
+]
+
+[[package]]
 name = "khepri-browser"
 version = "0.0.1"
 dependencies = [
@@ -309,6 +317,7 @@ dependencies = [
 name = "khepri-cli"
 version = "0.0.1"
 dependencies = [
+ "khepri-audio",
  "khepri-browser",
  "khepri-encode",
  "khepri-render",
@@ -328,6 +337,7 @@ name = "khepri-render"
 version = "0.0.1"
 dependencies = [
  "base64",
+ "khepri-audio",
  "khepri-browser",
  "khepri-cdp",
  "khepri-encode",

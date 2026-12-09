@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 khepri-browser.workspace = true
 khepri-encode.workspace = true
+khepri-audio.workspace = true
 khepri-render.workspace = true
 serde_json.workspace = true
 lexopt.workspace = true
