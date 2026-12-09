@@ -1,0 +1,11 @@
+1
+00:00:00,300 --> 00:00:02,000
+Khepri rolls the sun
+
+2
+00:00:02,100 --> 00:00:04,000
+one frame after another
+
+3
+00:00:04,100 --> 00:00:06,000
+deterministic, secure and open

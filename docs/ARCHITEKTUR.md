@@ -194,7 +194,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M2: Reproduzierbarkeit** ✅ (09.12.2026, ohne `beginFrame`) | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
-| **M5: Profi-Funktionen** | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
+| **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 
 ## 5a. Erkenntnisse aus der Umsetzung
@@ -261,6 +261,18 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
   - Live-Neuladen bei Dateiänderungen, Scrubbing per Tastatur, Props-Editor und Build-Fehler direkt in der Oberfläche.
   - Videobilder kommen über `khepri media-frame`, mit exakt derselben Dekodier-Semantik wie beim Render.
   - Sicherheitsmodell: siehe SECURITY.md §3, abgedeckt durch 7 Angriffs-Tests.
+
+### Profi-Funktionen (M5)
+
+| Funktion | Umsetzung |
+|---|---|
+| Formate | H.264-MP4, ProRes 4444 (Alpha, 12 Bit), VP9-WebM (Alpha), GIF (eigene Palette), PNG-Sequenz plus `audio.wav`. Das Format ergibt sich aus der Dateiendung oder aus `--format`. |
+| Transparenz | `--transparent` macht den Seitenhintergrund durchsichtig. Formate ohne Alpha werden abgelehnt. |
+| Bewegungsunschärfe | `--motion-blur N --shutter DEG`: N Unterbilder über den offenen Verschluss, gemittelt in linearem Licht mit vormultipliziertem Alpha. Adapter bekommen `subframe`, React gebrochene Bildnummern. |
+| Responsiv | `--size 9:16`, Index oder `all` rendert eine Komposition in allen angebotenen Formaten (`out-9x16.mp4` …). |
+| Untertitel | SRT/VTT/whisper.cpp-JSON, `paginate()` (TikTok-Stil), `wordStates()` (Karaoke), Export nach SRT/VTT, `<Captions>` für React, `.srt`/`.vtt` als Text importierbar |
+| Übergänge | `fade`, `slide`, `wipe`, `zoom` und `iris` als reine Funktionen, `<TransitionSeries>` für React |
+| Offen | HDR/PQ/HLG, LUTs, Shader-Übergänge (WebGL), automatische Transkription |
 
 ## 6. Offene Entscheidungen
 

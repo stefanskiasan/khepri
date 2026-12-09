@@ -50,7 +50,7 @@ async function bundle(entry: string, outDir: string, player = false): Promise<vo
     legalComments: 'none',
     jsx: 'automatic',
     // Assets become files inside the bundle (served by the engine, offline).
-    loader: Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])),
+    loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
     assetNames: 'assets/[name]-[hash]',
   });
   for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
@@ -122,7 +122,7 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
       logLevel: 'silent',
       legalComments: 'none',
       jsx: 'automatic',
-      loader: Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])),
+      loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
       assetNames: 'assets/[name]-[hash]',
     });
     for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);

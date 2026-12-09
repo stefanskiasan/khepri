@@ -1,0 +1,16 @@
+{
+  "name": "@khepri/example-captions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@khepri/core": "0.0.1",
+    "@khepri/fonts": "0.0.1",
+    "@khepri/react": "0.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "scripts": {
+    "render": "khepri render video.tsx -o captions.mp4 --size all",
+    "typecheck": "tsc --noEmit -p ."
+  }
+}

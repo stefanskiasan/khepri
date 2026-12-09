@@ -8,7 +8,9 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M4 — studio & player.** Plus everything from M3: Vanilla, **React** and **plain HTML + GSAP**
+> ⚠️ **Status: M5 — pro features.** Alpha formats (ProRes 4444, VP9), GIF, PNG
+> sequences, linear-light motion blur, responsive sizes, captions, transitions,
+> studio & player. Plus everything from M3: Vanilla, **React** and **plain HTML + GSAP**
 > compositions; frame-exact video (engine-decoded); audio mixed offline with
 > two-pass EBU R128 loudness. Enforced determinism, parallel rendering
 > (bit-identical incl. audio) and `khepri verify`. macOS/Linux.
@@ -25,6 +27,7 @@ npm run khepri -- verify examples/hello/video.ts   # proves pixel-identical re-r
 npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + video + music
 npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
 npm run khepri -- studio examples/react/video.tsx --open             # live preview & scrubbing
+npm run khepri -- render examples/lower-third/video.ts -o lt.mov --transparent --motion-blur 8 --size all
 npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 
@@ -89,6 +92,8 @@ runtime/           clock.js + bridge.js shared by engine, player and studio
 examples/hello     the scarab rolls the sun across the sky (vanilla)
 examples/react     sequences, frame-exact video with sound, music (React)
 examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio
+examples/lower-third transparent, responsive name banner (ProRes/WebM alpha, motion blur)
+examples/captions  TransitionSeries (slide, wipe, iris) + karaoke captions from .srt
 spec/              cross-language conformance corpora
 docs/              architecture (German) and
 ```

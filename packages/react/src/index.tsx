@@ -7,7 +7,9 @@
  */
 
 import {
+  Children,
   createContext,
+  isValidElement,
   useContext,
   useLayoutEffect,
   useRef,
@@ -17,7 +19,17 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { audio, withHold, type Composition, type StandardSchemaV1 } from '@khepri/core';
+import {
+  audio,
+  captionAt,
+  wordStates,
+  withHold,
+  type Caption,
+  type Composition,
+  type Presentation,
+  type StandardSchemaV1,
+  type TransitionStyle,
+} from '@khepri/core';
 import { createVideo, mount, type Env, type VideoHandle } from '@khepri/vanilla';
 
 interface Timeline {
@@ -162,6 +174,115 @@ export function Img({ src, style, alt = '' }: { src: string; style?: CSSProperti
     if (!img.complete || img.naturalWidth === 0) void withHold(`image ${src}`, img.decode());
   }, [src]);
   return <img ref={ref} src={src} alt={alt} {...(style ? { style } : {})} />;
+}
+
+// ---- transitions -----------------------------------------------------------
+
+interface SeriesSequenceProps {
+  durationInFrames: number;
+  children?: ReactNode;
+}
+interface SeriesTransitionProps {
+  durationInFrames: number;
+  presentation: Presentation;
+}
+
+function SeriesSequence(_: SeriesSequenceProps): null {
+  return null;
+}
+function SeriesTransition(_: SeriesTransitionProps): null {
+  return null;
+}
+
+const toCss = (s: TransitionStyle | undefined): CSSProperties => ({
+  ...(s?.opacity !== undefined ? { opacity: s.opacity } : {}),
+  ...(s?.transform ? { transform: s.transform } : {}),
+  ...(s?.clipPath ? { clipPath: s.clipPath } : {}),
+});
+
+/**
+ * Scenes played back to back; a <TransitionSeries.Transition> between two
+ * scenes overlaps them by its duration and blends them with a presentation.
+ *
+ *   <TransitionSeries>
+ *     <TransitionSeries.Sequence durationInFrames={60}><A /></TransitionSeries.Sequence>
+ *     <TransitionSeries.Transition durationInFrames={15} presentation={slide('left')} />
+ *     <TransitionSeries.Sequence durationInFrames={60}><B /></TransitionSeries.Sequence>
+ *   </TransitionSeries>
+ */
+export function TransitionSeries({ children }: { children?: ReactNode }) {
+  const t = useTimeline();
+  const items = Children.toArray(children).filter(isValidElement) as React.ReactElement<SeriesSequenceProps & SeriesTransitionProps>[];
+  const scenes: { start: number; duration: number; node: ReactNode; enter?: SeriesTransitionProps; exit?: SeriesTransitionProps }[] = [];
+  let cursor = 0;
+  let pending: SeriesTransitionProps | undefined;
+  for (const item of items) {
+    if (item.type === SeriesTransition) {
+      if (!scenes.length) throw new Error('<TransitionSeries.Transition> must follow a sequence');
+      const prev = scenes[scenes.length - 1]!;
+      if (item.props.durationInFrames > prev.duration) throw new Error('a transition cannot be longer than the scene before it');
+      prev.exit = item.props;
+      pending = item.props;
+      cursor -= item.props.durationInFrames; // the next scene overlaps
+    } else if (item.type === SeriesSequence) {
+      scenes.push({ start: cursor, duration: item.props.durationInFrames, node: item.props.children, ...(pending ? { enter: pending } : {}) });
+      cursor += item.props.durationInFrames;
+      pending = undefined;
+    } else {
+      throw new Error('<TransitionSeries> only accepts .Sequence and .Transition children');
+    }
+  }
+  const local = t.frame - t.from;
+  return (
+    <>
+      {scenes.map((s, i) => {
+        const at = local - s.start;
+        if (at < 0 || at >= s.duration) return null;
+        let style: CSSProperties = {};
+        if (s.exit && at >= s.duration - s.exit.durationInFrames) {
+          style = toCss(s.exit.presentation((at - (s.duration - s.exit.durationInFrames)) / s.exit.durationInFrames).exiting);
+        }
+        if (s.enter && at < s.enter.durationInFrames) {
+          style = { ...style, ...toCss(s.enter.presentation(at / s.enter.durationInFrames).entering) };
+        }
+        return (
+          <Sequence key={i} from={s.start} durationInFrames={s.duration} style={style}>
+            {s.node}
+          </Sequence>
+        );
+      })}
+    </>
+  );
+}
+TransitionSeries.Sequence = SeriesSequence;
+TransitionSeries.Transition = SeriesTransition;
+
+// ---- captions -----------------------------------------------------------------
+
+export interface CaptionsProps {
+  captions: readonly Caption[];
+  style?: CSSProperties;
+  /** Style of words already spoken / being spoken / still to come. */
+  pastStyle?: CSSProperties;
+  activeStyle?: CSSProperties;
+  futureStyle?: CSSProperties;
+}
+
+/** Word-by-word highlighted captions (timed in seconds of the enclosing sequence). */
+export function Captions({ captions, style, pastStyle, activeStyle, futureStyle }: CaptionsProps) {
+  const seconds = useTime();
+  const cap = captionAt(captions, seconds);
+  if (!cap) return null;
+  return (
+    <div style={style}>
+      {wordStates(cap, seconds).map((w, i) => (
+        <span key={i} style={w.state === 'past' ? pastStyle : w.state === 'active' ? activeStyle : futureStyle}>
+          {w.text}
+          {' '}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export interface MountReactOptions<Props> {
