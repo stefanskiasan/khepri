@@ -18,6 +18,8 @@ use std::time::Duration;
 /// Shared with the player/studio (`runtime/clock.js`), so preview and render
 /// run the exact same clock.
 const CLOCK_JS: &str = include_str!("../../../../runtime/clock.js");
+/// Layout measurements for `khepri check`.
+const CHECK_JS: &str = include_str!("../../../../runtime/check.js");
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -172,6 +174,10 @@ impl Page {
             "Page.addScriptToEvaluateOnNewDocument",
             json!({ "source": CLOCK_JS.replace("__KHEPRI_CONFIG__", &clock_config) }),
         )?;
+        s.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": CHECK_JS }),
+        )?;
         let props_literal =
             serde_json::to_string(&props.to_string()).unwrap_or_else(|_| "\"null\"".into());
         s.call(
@@ -252,6 +258,22 @@ impl Page {
         )?;
         B64.decode(shot["data"].as_str().unwrap_or_default())
             .map_err(|e| RenderError::Browser(format!("bad screenshot data: {e}")))
+    }
+
+    /// Draws `frame` and measures its layout (see `runtime/check.js`).
+    /// The previous frame is measured first, so moving elements (entering or
+    /// leaving the frame) are told apart from static layout mistakes.
+    pub fn check_frame(&self, frame: u64, options: &Value) -> Result<Vec<Value>, RenderError> {
+        let call = |f: u64| -> Result<Value, RenderError> {
+            self.capture(f, 0.0)?;
+            let mut opts = options.clone();
+            opts["frame"] = json!(f);
+            self.evaluate(&format!("window.__khepriCheck({opts})"), FRAME_TIMEOUT)
+        };
+        if frame > 0 {
+            call(frame - 1)?;
+        }
+        Ok(call(frame)?.as_array().cloned().unwrap_or_default())
     }
 
     /// Audio clips the page declared (`window.__khepri.audio`).

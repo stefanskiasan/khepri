@@ -42,7 +42,10 @@ COMMANDS:
             --transparent         Transparent background (prores, webm, gif, png)
         -v, --verbose             Show page console output
 
-    capture, studio, check    (planned)
+    check <BUNDLE_DIR>    Layout lint on sampled frames: text outside the frame or clipped,
+                          tiny text, platform safe areas (9:16). Exit 1 on errors.
+            --samples <N> [--min-font <PX>] [--json] [--strict]
+    info <BUNDLE_DIR>     Composition metadata as JSON (fps, duration, sizes)
 
 OPTIONS:
     -h, --help       Print help
@@ -95,7 +98,9 @@ fn run() -> Res {
             "browser" => cmd_browser(&mut parser),
             "media-frame" => cmd_media_frame(&mut parser),
             "concat" => cmd_concat(&mut parser),
-            c @ ("capture" | "studio" | "check") => Err(format!("`{c}` is not implemented yet")),
+            "check" => cmd_check(&mut parser),
+            "info" => cmd_info(&mut parser),
+            c @ ("capture" | "studio") => Err(format!("`{c}` is not implemented in the engine")),
             other => Err(format!("unknown command `{other}` (see `khepri --help`)")),
         },
         other => Err(other.unexpected().to_string()),
@@ -334,6 +339,101 @@ fn infer_format(output: &std::path::Path) -> khepri_render::OutputFormat {
     khepri_render::OutputFormat::Video(
         khepri_render::Codec::parse(ext).unwrap_or(khepri_render::Codec::H264),
     )
+}
+
+/// `khepri info <bundle>`: prints the composition's metadata as JSON.
+fn cmd_info(parser: &mut lexopt::Parser) -> Res {
+    let mut common = Common::default();
+    while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
+        if !common.take(&arg, parser)? {
+            return Err(arg.unexpected());
+        }
+    }
+    let source = common.into_source("info")?;
+    let m = khepri_render::probe(&source).map_err(err)?;
+    let r = m.fps.as_rational();
+    let doc = serde_json::json!({
+        "id": m.id, "fps": [r.numer(), r.denom()], "durationInFrames": m.duration_in_frames,
+        "width": m.width, "height": m.height, "sizes": m.sizes,
+    });
+    println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `khepri check <bundle>`: layout lint on sampled frames. Exit 1 on errors
+/// (or on warnings with --strict).
+fn cmd_check(parser: &mut lexopt::Parser) -> Res {
+    let mut common = Common::default();
+    let mut samples = 24usize;
+    let mut json_out = false;
+    let mut strict = false;
+    let mut min_font = 24.0;
+    while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
+        if common.take(&arg, parser)? {
+            continue;
+        }
+        match arg {
+            Arg::Long(l) if l == "samples" => {
+                samples = parse_num::<usize>(parser, "--samples")?.clamp(1, 10_000);
+            }
+            Arg::Long(l) if l == "min-font" => min_font = parse_num(parser, "--min-font")?,
+            Arg::Long(l) if l == "json" => json_out = true,
+            Arg::Long(l) if l == "strict" => strict = true,
+            other => return Err(other.unexpected()),
+        }
+    }
+    let frames = common.frames.clone();
+    let source = common.into_source("check")?;
+    let report = khepri_render::check(&source, frames, samples, min_font).map_err(err)?;
+    let errors = report
+        .issues
+        .iter()
+        .filter(|i| i.severity == "error")
+        .count();
+    let warnings = report.issues.len() - errors;
+    if json_out {
+        let issues: Vec<_> = report
+            .issues
+            .iter()
+            .map(|i| serde_json::json!({ "kind": i.kind, "severity": i.severity, "selector": i.selector, "text": i.text, "frames": i.frames, "detail": i.detail }))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "id": report.meta.id, "checked": report.checked, "issues": issues })).unwrap_or_default());
+    } else {
+        for i in &report.issues {
+            let mark = if i.severity == "error" { "✗" } else { "⚠" };
+            let frames = if i.frames.len() > 6 {
+                format!(
+                    "{}–{} ({} samples)",
+                    i.frames[0],
+                    i.frames[i.frames.len() - 1],
+                    i.frames.len()
+                )
+            } else {
+                i.frames
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            eprintln!(
+                "{mark} {:<9} {} \"{}\" — frames {frames}",
+                i.kind, i.selector, i.text
+            );
+        }
+        eprintln!(
+            "{} {}: {errors} error(s), {warnings} warning(s) in {} sampled frames ({}x{})",
+            if errors == 0 { "✓" } else { "✗" },
+            report.meta.id,
+            report.checked.len(),
+            report.meta.width,
+            report.meta.height
+        );
+    }
+    Ok(if errors > 0 || (strict && warnings > 0) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 /// Local distributed rendering with the cloud protocol: N browsers render

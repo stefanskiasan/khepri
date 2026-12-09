@@ -690,6 +690,77 @@ pub fn render(
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct CheckIssue {
+    pub kind: String,
+    pub severity: String,
+    pub selector: String,
+    pub text: String,
+    /// Frames where the issue was seen (sampled).
+    pub frames: Vec<u64>,
+    /// Extra details from the first occurrence (rect, sizes, clipping parent).
+    pub detail: Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct CheckReport {
+    pub meta: Meta,
+    pub checked: Vec<u64>,
+    pub issues: Vec<CheckIssue>,
+}
+
+/// Draws sampled frames and measures layout problems: text outside the
+/// frame or clipped, tiny text, platform safe areas (9:16).
+///
+/// # Errors
+/// Browser or page failures.
+pub fn check(
+    src: &Source,
+    frames: Option<Range<u64>>,
+    samples: usize,
+    min_font_px: f64,
+) -> Result<CheckReport, RenderError> {
+    let root = bundle_root(&src.bundle)?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
+    let result = (|| {
+        let page = engine.open_page(&src.page_config())?;
+        let meta = page.meta().clone();
+        let range = frames.unwrap_or(0..meta.duration_in_frames);
+        check_range(&range, &meta)?;
+        let checked = sample_frames(&range, samples);
+        let options = json!({ "minFontPx": min_font_px });
+        let mut issues: Vec<CheckIssue> = Vec::new();
+        for &f in &checked {
+            for v in page.check_frame(f, &options)? {
+                let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+                let (kind, selector, text) = (s("kind"), s("selector"), s("text"));
+                if let Some(i) = issues
+                    .iter_mut()
+                    .find(|i| i.kind == kind && i.selector == selector && i.text == text)
+                {
+                    i.frames.push(f);
+                } else {
+                    issues.push(CheckIssue {
+                        severity: s("severity"),
+                        kind,
+                        selector,
+                        text,
+                        frames: vec![f],
+                        detail: v,
+                    });
+                }
+            }
+        }
+        Ok(CheckReport {
+            meta,
+            checked,
+            issues,
+        })
+    })();
+    engine.close();
+    result
+}
+
 /// Loads the composition once and returns its metadata (incl. all sizes).
 ///
 /// # Errors

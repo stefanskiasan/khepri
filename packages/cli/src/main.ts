@@ -16,6 +16,8 @@ const HELP = `khepri — deterministic, secure-by-default programmatic video
 USAGE:
   khepri render <entry.ts|.tsx|.html|bundle-dir> [-o out.mp4] [-j N] [--props JSON] [--frames A-B] [--crf N] [-v]
   khepri verify <entry.ts|bundle-dir> [--samples N] [--save-diffs DIR] [--props JSON]
+  khepri check  <entry|bundle-dir> [--size S] [--json] [--strict]   layout lint (overflow, clipping, tiny text, safe areas)
+  khepri info   <entry|bundle-dir>                                 metadata as JSON
   khepri bundle <entry> -o <dir> [--player]   (--player: embeddable in <khepri-player>)
   khepri studio <entry> [--open]              live preview, scrubbing, props editing
   khepri browser install|path
@@ -40,7 +42,9 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(HELP);
       return 0;
     case 'render':
-    case 'verify': {
+    case 'verify':
+    case 'check':
+    case 'info': {
       const [entry, ...pass] = rest;
       if (!entry) throw new Error(`${cmd} needs an entry file or bundle directory`);
       const abs = resolve(entry);
