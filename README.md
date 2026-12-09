@@ -8,7 +8,9 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M5 — pro features.** Alpha formats (ProRes 4444, VP9), GIF, PNG
+> ⚠️ **Status: M6 — scale & AI.** Segment protocol + `concat`, `--chunks`,
+> content-addressed cache, `khepri check` (layout lint), MCP server for agents.
+> Also: M5 — pro features. Alpha formats (ProRes 4444, VP9), GIF, PNG
 > sequences, linear-light motion blur, responsive sizes, captions, transitions,
 > studio & player. Plus everything from M3: Vanilla, **React** and **plain HTML + GSAP**
 > compositions; frame-exact video (engine-decoded); audio mixed offline with
@@ -28,6 +30,9 @@ npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + vi
 npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
 npm run khepri -- studio examples/react/video.tsx --open             # live preview & scrubbing
 npm run khepri -- render examples/lower-third/video.ts -o lt.mov --transparent --motion-blur 8 --size all
+npm run khepri -- render examples/react/video.tsx -o fast.mp4 --chunks 4 --cache .khepri-cache
+npm run khepri -- check examples/lower-third/video.ts --size 9:16      # layout lint
+npm run khepri -- mcp                                                 # MCP server for AI agents (docs/MCP.md)
 npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 

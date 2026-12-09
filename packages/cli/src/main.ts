@@ -20,6 +20,7 @@ USAGE:
   khepri info   <entry|bundle-dir>                                 metadata as JSON
   khepri bundle <entry> -o <dir> [--player]   (--player: embeddable in <khepri-player>)
   khepri studio <entry> [--open]              live preview, scrubbing, props editing
+  khepri mcp                                  MCP server (stdio) for AI agents, limited to the current folder
   khepri browser install|path
 
 Environment:
@@ -64,6 +65,11 @@ async function main(argv: string[]): Promise<number> {
       if (!entry || !out) throw new Error('usage: khepri bundle <entry> -o <dir> [--player]');
       await bundleAny(resolve(entry), resolve(out), rest.includes('--player'));
       console.error(`✓ bundled → ${resolve(out)}`);
+      return 0;
+    }
+    case 'mcp': {
+      const { serveMcp } = await import('./mcp.ts');
+      await serveMcp('0.0.1');
       return 0;
     }
     case 'studio': {

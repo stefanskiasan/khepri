@@ -1,0 +1,234 @@
+/**
+ * `khepri mcp` — a Model Context Protocol server (JSON-RPC over stdio) so AI
+ * agents (Claude Code, BrowserOS, Cursor, …) can inspect, render, verify and
+ * look at Khepri compositions.
+ *
+ * Security: every path must stay inside the workspace root (the directory the
+ * server was started in, or KHEPRI_MCP_ROOT). Rendering itself runs in the
+ * engine's sandbox with the network blocked.
+ */
+
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve, sep } from 'node:path';
+import { createInterface } from 'node:readline';
+import { bundleAny, engineBinary } from './bundle.ts';
+
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+type Json = Record<string, unknown>;
+interface ToolResult {
+  content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[];
+  isError?: boolean;
+}
+
+export class McpError extends Error {}
+
+/** Resolves a user path inside `root`, refusing anything outside. */
+export function insideRoot(root: string, p: unknown, what: string): string {
+  if (typeof p !== 'string' || p.trim() === '') throw new McpError(`${what} must be a non-empty path`);
+  const abs = resolve(root, p);
+  if (abs !== root && !abs.startsWith(root + sep)) throw new McpError(`${what} "${p}" is outside the workspace ${root}`);
+  return abs;
+}
+
+const common = {
+  entry: { type: 'string', description: 'Composition entry (.ts, .tsx, .html) or bundle directory, relative to the workspace' },
+  props: { type: 'object', description: 'Props (validated by the composition schema)' },
+  size: { type: 'string', description: 'Composition size label (e.g. "9:16") or index' },
+};
+
+export const TOOLS = [
+  {
+    name: 'khepri_info',
+    description: 'Composition metadata: id, fps, duration in frames, size, all offered sizes.',
+    inputSchema: { type: 'object', properties: { entry: common.entry }, required: ['entry'] },
+  },
+  {
+    name: 'khepri_frame',
+    description: 'Render a single frame and return it as a PNG image — use this to look at your work.',
+    inputSchema: {
+      type: 'object',
+      properties: { ...common, frame: { type: 'integer', minimum: 0, description: 'Frame index' } },
+      required: ['entry', 'frame'],
+    },
+  },
+  {
+    name: 'khepri_check',
+    description:
+      'Layout lint on sampled frames: text outside the frame or clipped, tiny text, platform safe areas (9:16). Returns JSON issues.',
+    inputSchema: { type: 'object', properties: { ...common, samples: { type: 'integer', minimum: 1, maximum: 200 } }, required: ['entry'] },
+  },
+  {
+    name: 'khepri_verify',
+    description: 'Prove determinism: renders sampled frames in two fresh browsers in opposite orders and compares pixels.',
+    inputSchema: { type: 'object', properties: { ...common, samples: { type: 'integer', minimum: 2, maximum: 200 } }, required: ['entry'] },
+  },
+  {
+    name: 'khepri_render',
+    description: 'Render the composition to a file (mp4, mov/ProRes alpha, webm alpha, gif, or a directory ending in / for PNGs).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...common,
+        output: { type: 'string', description: 'Output path inside the workspace' },
+        transparent: { type: 'boolean' },
+        motionBlur: { type: 'integer', minimum: 1, maximum: 64, description: 'Sub-frames per frame' },
+        frames: { type: 'string', pattern: '^\\d+-\\d+$', description: 'Inclusive frame range A-B' },
+      },
+      required: ['entry', 'output'],
+    },
+  },
+] as const;
+
+function runEngine(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((ok, fail) => {
+    const child = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (c) => (stdout += c));
+    child.stderr.on('data', (c) => (stderr += c));
+    child.on('error', fail);
+    child.on('close', (code) => ok({ code: code ?? 1, stdout, stderr: stderr.replace(/\r[^\n]*/g, '').trim() }));
+  });
+}
+
+async function withBundle<T>(root: string, entry: unknown, fn: (dir: string) => Promise<T>): Promise<T> {
+  const abs = insideRoot(root, entry, 'entry');
+  const dir = mkdtempSync(join(tmpdir(), 'khepri-mcp-'));
+  try {
+    await bundleAny(abs, dir);
+    return await fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function commonArgs(a: Json): string[] {
+  const out: string[] = [];
+  if (a.props !== undefined) out.push('--props', JSON.stringify(a.props));
+  if (typeof a.size === 'string' || typeof a.size === 'number') out.push('--size', String(a.size));
+  return out;
+}
+
+const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
+
+export async function callTool(root: string, name: string, a: Json): Promise<ToolResult> {
+  switch (name) {
+    case 'khepri_info':
+      return withBundle(root, a.entry, async (dir) => {
+        const r = await runEngine(['info', dir]);
+        return r.code === 0 ? text(r.stdout) : text(r.stderr, true);
+      });
+    case 'khepri_frame': {
+      const frame = Number(a.frame);
+      if (!Number.isInteger(frame) || frame < 0) throw new McpError('frame must be a non-negative integer');
+      return withBundle(root, a.entry, async (dir) => {
+        const out = join(dir, '__frames') + sep;
+        const r = await runEngine(['render', dir, '-o', out, '--format', 'png', '--frames', `${frame}-${frame}`, '-j', '1', ...commonArgs(a)]);
+        if (r.code !== 0) return text(r.stderr, true);
+        const png = readdirSync(out).find((f) => f.endsWith('.png'));
+        if (!png) return text('no frame was produced', true);
+        return {
+          content: [
+            { type: 'image', data: readFileSync(join(out, png)).toString('base64'), mimeType: 'image/png' },
+            { type: 'text', text: `frame ${frame} of ${relative(root, insideRoot(root, a.entry, 'entry'))}` },
+          ],
+        };
+      });
+    }
+    case 'khepri_check':
+      return withBundle(root, a.entry, async (dir) => {
+        const r = await runEngine(['check', dir, '--json', '--samples', String(a.samples ?? 24), ...commonArgs(a)]);
+        return r.stdout ? text(r.stdout, false) : text(r.stderr, true);
+      });
+    case 'khepri_verify':
+      return withBundle(root, a.entry, async (dir) => {
+        const r = await runEngine(['verify', dir, '--samples', String(a.samples ?? 24), ...commonArgs(a)]);
+        return text(r.stderr, r.code !== 0);
+      });
+    case 'khepri_render': {
+      const output = insideRoot(root, a.output, 'output') + (String(a.output).endsWith('/') ? sep : '');
+      return withBundle(root, a.entry, async (dir) => {
+        const args = ['render', dir, '-o', output, ...commonArgs(a)];
+        if (a.transparent === true) args.push('--transparent');
+        if (a.motionBlur !== undefined) args.push('--motion-blur', String(a.motionBlur));
+        if (typeof a.frames === 'string') args.push('--frames', a.frames);
+        const r = await runEngine(args);
+        return text(r.stderr, r.code !== 0);
+      });
+    }
+    default:
+      throw new McpError(`unknown tool "${name}"`);
+  }
+}
+
+interface Request {
+  jsonrpc: '2.0';
+  id?: number | string | null;
+  method: string;
+  params?: Json;
+}
+
+export async function handle(root: string, req: Request, version: string): Promise<Json | null> {
+  const reply = (result: unknown) => ({ jsonrpc: '2.0', id: req.id ?? null, result });
+  const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: req.id ?? null, error: { code, message } });
+  const isNotification = req.id === undefined;
+  try {
+    switch (req.method) {
+      case 'initialize': {
+        const asked = String((req.params as { protocolVersion?: string } | undefined)?.protocolVersion ?? '');
+        return reply({
+          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+          capabilities: { tools: {} },
+          serverInfo: { name: 'khepri', version },
+          instructions:
+            'Khepri renders deterministic videos from code. Use khepri_info to inspect, khepri_frame to look at frames, ' +
+            'khepri_check for layout problems, khepri_verify to prove determinism, khepri_render to produce files.',
+        });
+      }
+      case 'ping':
+        return reply({});
+      case 'tools/list':
+        return reply({ tools: TOOLS });
+      case 'tools/call': {
+        const p = req.params as { name?: string; arguments?: Json } | undefined;
+        if (!p?.name) return fail(-32602, 'missing tool name');
+        try {
+          return reply(await callTool(root, p.name, p.arguments ?? {}));
+        } catch (e) {
+          if (e instanceof McpError) return reply(text(e.message, true));
+          const err = e as { errors?: { text: string }[]; message?: string };
+          return reply(text(err.errors?.map((x) => x.text).join('\n') ?? err.message ?? String(e), true));
+        }
+      }
+      default:
+        return isNotification ? null : fail(-32601, `method not found: ${req.method}`);
+    }
+  } catch (e) {
+    return isNotification ? null : fail(-32603, (e as Error).message);
+  }
+}
+
+export async function serveMcp(version: string): Promise<void> {
+  const root = resolve(process.env.KHEPRI_MCP_ROOT ?? process.cwd());
+  const rl = createInterface({ input: process.stdin });
+  const pending: Promise<void>[] = [];
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+    let req: Request;
+    try {
+      req = JSON.parse(line) as Request;
+    } catch {
+      process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })}\n`);
+      continue;
+    }
+    pending.push(
+      handle(root, req, version).then((res) => {
+        if (res) process.stdout.write(`${JSON.stringify(res)}\n`);
+      }),
+    );
+  }
+  await Promise.all(pending);
+}

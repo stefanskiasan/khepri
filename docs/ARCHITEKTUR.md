@@ -195,7 +195,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
-| **M6: Skalierung und KI** | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+| **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 
 ## 5a. Erkenntnisse aus der Umsetzung
 
@@ -273,6 +273,17 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Untertitel | SRT/VTT/whisper.cpp-JSON, `paginate()` (TikTok-Stil), `wordStates()` (Karaoke), Export nach SRT/VTT, `<Captions>` für React, `.srt`/`.vtt` als Text importierbar |
 | Übergänge | `fade`, `slide`, `wipe`, `zoom` und `iris` als reine Funktionen, `<TransitionSeries>` für React |
 | Offen | HDR/PQ/HLG, LUTs, Shader-Übergänge (WebGL), automatische Transkription |
+
+### Skalierung und KI (M6)
+
+| Funktion | Umsetzung |
+|---|---|
+| Segment-Protokoll | `--segment` schreibt ein reines Video-Segment plus `.json` (fps, Bereich, Größe, Audio-Manifest). `khepri concat` prüft lückenlose Bereiche, fügt per Stream-Copy zusammen und mischt den Ton einmal. Funktioniert über Maschinen hinweg und ist die Grundlage für jeden Cloud-Treiber. |
+| Lokal verteilt | `--chunks N`: N Browser rendern parallel und werden danach zusammengefügt. React-Beispiel: 2,8 s statt 5,1 s. |
+| Cache | `--cache DIR`: Segmente unter SHA-256 über jedes Bundle-Byte, Props, Optionen, Engine- und Chrome-Version. Identische Renderings dauern 0,5 s, geänderte Props treffen den Cache nicht. |
+| Layout-Prüfung | `khepri check` misst das gerenderte DOM: Text außerhalb des Bildes oder abgeschnitten (Fehler, wenn statisch und voll sichtbar; Warnung bei Bewegung oder Ausblendung, erkannt über das vorherige Bild), zu kleine Schrift, Safe-Areas bei 9:16. `--json`, `--strict`, Exit 1 bei Fehlern. |
+| Agents | `khepri mcp` (siehe `docs/MCP.md`): info, frame (als Bild), check, verify, render. Nur innerhalb des Workspace. |
+| Offen | Treiber für AWS Lambda, Kubernetes und Cloud Run (das Protokoll steht, Zugangsdaten zum Testen fehlen), OpenTimelineIO-Export, Prüfung durch Vision-Modelle innerhalb von `check` |
 
 ## 6. Offene Entscheidungen
 
