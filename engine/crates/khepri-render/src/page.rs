@@ -1,0 +1,481 @@
+//! One browser, many pages. A single dispatcher thread routes CDP events to
+//! the page (session) they belong to: it serves assets, blocks foreign
+//! requests, and records page errors and determinism violations.
+
+use crate::{RenderError, serve};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+use khepri_browser::{Browser, LaunchOptions};
+use khepri_cdp::{CdpError, Event, Session};
+use khepri_time::{FrameRate, Rational};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+const CLOCK_JS: &str = include_str!("clock.js");
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone)]
+pub struct Meta {
+    pub id: String,
+    pub fps: FrameRate,
+    pub duration_in_frames: u64,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Default)]
+struct PageState {
+    errors: Vec<String>,
+}
+
+struct Shared {
+    root: PathBuf,
+    verbose: bool,
+    pages: Mutex<HashMap<String, Arc<Mutex<PageState>>>>,
+    blocked: Mutex<Vec<String>>,
+}
+
+/// A running browser plus the dispatcher.
+pub(crate) struct Engine {
+    browser: Browser,
+    shared: Arc<Shared>,
+}
+
+impl Engine {
+    pub fn start(chrome: &Path, root: PathBuf, verbose: bool) -> Result<Self, RenderError> {
+        let (browser, events) = Browser::launch(&LaunchOptions {
+            executable: chrome.to_path_buf(),
+            extra_args: vec![],
+        })
+        .map_err(|e| RenderError::Browser(e.to_string()))?;
+        let shared = Arc::new(Shared {
+            root,
+            verbose,
+            pages: Mutex::default(),
+            blocked: Mutex::default(),
+        });
+        let cdp = browser.cdp().clone();
+        let sh = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("khepri-dispatch".into())
+            .spawn(move || dispatch(&events, &cdp, &sh))
+            .map_err(|e| RenderError::Browser(format!("cannot spawn dispatcher: {e}")))?;
+        Ok(Self { browser, shared })
+    }
+
+    /// Opens a page, loads the bundle, waits until ready and starts film time.
+    pub fn open_page(&self, props: &Value, seed: &str) -> Result<Page, RenderError> {
+        let cdp = self.browser.cdp();
+        let target = cdp.call(
+            "Target.createTarget",
+            json!({ "url": "about:blank" }),
+            None,
+            khepri_cdp::DEFAULT_TIMEOUT,
+        )?;
+        let attached = cdp.call(
+            "Target.attachToTarget",
+            json!({ "targetId": target["targetId"], "flatten": true }),
+            None,
+            khepri_cdp::DEFAULT_TIMEOUT,
+        )?;
+        let sid = attached["sessionId"]
+            .as_str()
+            .ok_or_else(|| RenderError::Browser("no session id".into()))?
+            .to_owned();
+        let state = Arc::new(Mutex::new(PageState::default()));
+        lock(&self.shared.pages).insert(sid.clone(), Arc::clone(&state));
+        let page = Page {
+            session: cdp.session(sid),
+            state,
+            meta: None,
+        };
+        page.load(props, seed)
+    }
+
+    pub fn blocked(&self) -> Vec<String> {
+        lock(&self.shared.blocked).clone()
+    }
+
+    pub fn close(self) {
+        self.browser.close();
+    }
+}
+
+pub(crate) struct Page {
+    session: Session,
+    state: Arc<Mutex<PageState>>,
+    meta: Option<Meta>,
+}
+
+impl Page {
+    pub fn meta(&self) -> &Meta {
+        self.meta.as_ref().expect("page is loaded")
+    }
+
+    fn load(mut self, props: &Value, seed: &str) -> Result<Self, RenderError> {
+        let s = &self.session;
+        // Every request goes through us; nothing reaches the network.
+        s.call(
+            "Fetch.enable",
+            json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Request" }] }),
+        )?;
+        s.call("Runtime.enable", json!({}))?;
+        s.call("Page.enable", json!({}))?;
+        s.call("Log.enable", json!({}))?;
+        s.call(
+            "Emulation.setFocusEmulationEnabled",
+            json!({ "enabled": true }),
+        )?;
+        // Workers cannot follow film time yet: detect them and fail loudly.
+        s.call(
+            "Target.setAutoAttach",
+            json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
+        )?;
+
+        let config = json!({ "seed": seed }).to_string();
+        s.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": CLOCK_JS.replace("__KHEPRI_CONFIG__", &config) }),
+        )?;
+        let props_literal =
+            serde_json::to_string(&props.to_string()).unwrap_or_else(|_| "\"null\"".into());
+        s.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": format!(
+                "Object.defineProperty(window, '__khepriProps', {{ value: Object.freeze(JSON.parse({props_literal})), configurable: false, writable: false }});"
+            )}),
+        )?;
+
+        s.call(
+            "Page.navigate",
+            json!({ "url": format!("{}/index.html", serve::ORIGIN) }),
+        )?;
+        let meta = self.wait_ready()?;
+        self.session.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({ "width": meta.width, "height": meta.height, "deviceScaleFactor": 1, "mobile": false }),
+        )?;
+        self.meta = Some(meta);
+        Ok(self)
+    }
+
+    fn wait_ready(&self) -> Result<Meta, RenderError> {
+        // No Date here: the clock is virtual. Count native-timer ticks instead.
+        let ticks = READY_TIMEOUT.as_millis() / 10;
+        let expr = format!(
+            "(async () => {{
+                for (let i = 0; !window.__khepri; i++) {{
+                    if (i > {ticks}) throw new Error('the page never registered window.__khepri — does the bundle call mount()?');
+                    await new Promise(r => window.__khepriClock.native.setTimeout(r, 10));
+                }}
+                if (window.__khepri.protocol !== 1) throw new Error('unsupported Khepri page protocol ' + window.__khepri.protocol);
+                await window.__khepri.ready;
+                window.__khepriClock.start();
+                return window.__khepri.meta;
+            }})()"
+        );
+        let meta = self.evaluate(&expr, READY_TIMEOUT + Duration::from_secs(5));
+        // Prefer an earlier, more specific page error (e.g. a module that threw).
+        self.check()?;
+        parse_meta(&meta?)
+    }
+
+    /// Seeks to `frame` on the virtual clock and captures a lossless PNG.
+    pub fn capture(&self, frame: u64) -> Result<Vec<u8>, RenderError> {
+        let meta = self.meta();
+        let ms = meta
+            .fps
+            .time_of(i64::try_from(frame).unwrap_or(i64::MAX), Rational::ZERO)
+            .map_err(|e| RenderError::Invalid(e.to_string()))?
+            .to_f64()
+            * 1000.0;
+        self.evaluate(
+            &format!("window.__khepriClock.frame({ms:?}, {frame})"),
+            FRAME_TIMEOUT,
+        )?;
+        self.check()?;
+        let shot = self.session.call_with_timeout(
+            "Page.captureScreenshot",
+            json!({ "format": "png", "fromSurface": true, "captureBeyondViewport": false, "optimizeForSpeed": false }),
+            FRAME_TIMEOUT,
+        )?;
+        B64.decode(shot["data"].as_str().unwrap_or_default())
+            .map_err(|e| RenderError::Browser(format!("bad screenshot data: {e}")))
+    }
+
+    fn check(&self) -> Result<(), RenderError> {
+        match lock(&self.state).errors.first() {
+            Some(e) => Err(RenderError::Page(e.clone())),
+            None => Ok(()),
+        }
+    }
+
+    fn evaluate(&self, expr: &str, timeout: Duration) -> Result<Value, RenderError> {
+        let r = self.session.call_with_timeout(
+            "Runtime.evaluate",
+            json!({ "expression": expr, "awaitPromise": true, "returnByValue": true }),
+            timeout,
+        )?;
+        if let Some(details) = r.get("exceptionDetails") {
+            return Err(RenderError::Page(describe_exception(details)));
+        }
+        Ok(r["result"]["value"].clone())
+    }
+}
+
+pub(crate) fn parse_meta(v: &Value) -> Result<Meta, RenderError> {
+    let bad = |what: &str| RenderError::Page(format!("invalid composition meta: {what} ({v})"));
+    let fps = v["fps"].as_array().ok_or_else(|| bad("fps"))?;
+    let (Some(n), Some(d)) = (
+        fps.first().and_then(Value::as_i64),
+        fps.get(1).and_then(Value::as_i64),
+    ) else {
+        return Err(bad("fps"));
+    };
+    let fps = FrameRate::new(n, d).map_err(|_| bad("fps"))?;
+    let dim = |k: &str| {
+        v[k].as_u64()
+            .and_then(|x| u32::try_from(x).ok())
+            .filter(|x| *x > 0 && *x <= 16_384 && x % 2 == 0)
+            .ok_or_else(|| bad(k))
+    };
+    Ok(Meta {
+        id: v["id"].as_str().unwrap_or("composition").to_owned(),
+        fps,
+        duration_in_frames: v["durationInFrames"]
+            .as_u64()
+            .filter(|d| *d > 0)
+            .ok_or_else(|| bad("durationInFrames"))?,
+        width: dim("width")?,
+        height: dim("height")?,
+    })
+}
+
+fn describe_exception(details: &Value) -> String {
+    let ex = &details["exception"];
+    let text = ex["description"]
+        .as_str()
+        .or_else(|| ex["value"].as_str())
+        .or_else(|| details["text"].as_str())
+        .unwrap_or("unknown error");
+    let loc = match (details["url"].as_str(), details["lineNumber"].as_i64()) {
+        (Some(u), Some(l)) if !u.is_empty() => format!("\n    at {u}:{}", l + 1),
+        _ => String::new(),
+    };
+    format!("{text}{loc}")
+}
+
+/// Extracts the refused URL from a browser message like
+/// "Refused to connect to 'https://x/' because it violates ...".
+pub(crate) fn blocked_target(text: &str) -> String {
+    let quoted = text
+        .split_once('\'')
+        .and_then(|(_, rest)| rest.split_once('\''))
+        .map(|(url, _)| url);
+    let bare = || {
+        text.split_whitespace()
+            .find(|w| w.starts_with("http://") || w.starts_with("https://"))
+            .map(|w| w.trim_end_matches(['.', ',', ';']))
+    };
+    quoted
+        .or_else(bare)
+        .unwrap_or(text)
+        .chars()
+        .take(200)
+        .collect()
+}
+
+fn record_blocked(shared: &Shared, what: String) {
+    let mut b = lock(&shared.blocked);
+    if !b.contains(&what) {
+        b.push(what);
+    }
+}
+
+fn page_error(shared: &Shared, sid: Option<&str>, msg: String) {
+    let pages = lock(&shared.pages);
+    if let Some(state) = sid.and_then(|s| pages.get(s)) {
+        lock(state).errors.push(msg);
+    } else {
+        // Unknown session: report on every page so the render fails.
+        for state in pages.values() {
+            lock(state).errors.push(msg.clone());
+        }
+    }
+}
+
+fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Shared) {
+    for ev in events {
+        let sid = ev.session_id.as_deref();
+        match ev.method.as_str() {
+            "Fetch.requestPaused" => {
+                if let Some(sid) = sid {
+                    handle_fetch(&cdp.session(sid), shared, &ev.params);
+                }
+            }
+            "Runtime.exceptionThrown" => {
+                page_error(
+                    shared,
+                    sid,
+                    describe_exception(&ev.params["exceptionDetails"]),
+                );
+            }
+            "Inspector.targetCrashed" => page_error(shared, sid, "the page crashed".into()),
+            "Target.attachedToTarget" => {
+                let kind = ev.params["targetInfo"]["type"]
+                    .as_str()
+                    .unwrap_or("unknown");
+                let child = ev.params["sessionId"].as_str();
+                // Our own tabs attach at browser level (no session): ignore.
+                // Workers attach to a page session.
+                let is_worker = matches!(kind, "worker" | "shared_worker" | "service_worker");
+                let from_page = sid.is_some_and(|s| lock(&shared.pages).contains_key(s));
+                if is_worker && from_page {
+                    page_error(
+                        shared,
+                        sid,
+                        format!(
+                            "Khepri determinism: the composition started a {kind}. Workers cannot follow \
+                             film time yet, so their output would not be reproducible (support is planned)."
+                        ),
+                    );
+                }
+                if from_page && let Some(child) = child {
+                    let _ = cdp
+                        .session(child)
+                        .call("Runtime.runIfWaitingForDebugger", json!({}));
+                }
+            }
+            "Log.entryAdded" => {
+                let text = ev.params["entry"]["text"].as_str().unwrap_or_default();
+                if text.contains("Content Security Policy")
+                    || text.contains("ERR_BLOCKED_BY_CLIENT")
+                {
+                    record_blocked(shared, blocked_target(text));
+                } else if shared.verbose {
+                    eprintln!("[browser] {text}");
+                }
+            }
+            "Runtime.consoleAPICalled" if shared.verbose => {
+                let args: Vec<String> = ev.params["args"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|x| {
+                                x["value"]
+                                    .as_str()
+                                    .map(str::to_owned)
+                                    .or_else(|| x["description"].as_str().map(str::to_owned))
+                                    .unwrap_or_else(|| x["value"].to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                eprintln!(
+                    "[page:{}] {}",
+                    ev.params["type"].as_str().unwrap_or("log"),
+                    args.join(" ")
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn handle_fetch(session: &Session, shared: &Shared, params: &Value) {
+    let Some(id) = params["requestId"].as_str() else {
+        return;
+    };
+    let url = params["request"]["url"].as_str().unwrap_or_default();
+    let _ = match serve::resolve(&shared.root, url) {
+        serve::Resolved::File { path, mime } => match std::fs::read(&path) {
+            Ok(body) => {
+                let mut headers = vec![
+                    json!({ "name": "Content-Type", "value": mime }),
+                    json!({ "name": "X-Content-Type-Options", "value": "nosniff" }),
+                    json!({ "name": "Cache-Control", "value": "no-store" }),
+                ];
+                if mime.starts_with("text/html") {
+                    headers.push(json!({ "name": "Content-Security-Policy", "value": serve::CSP }));
+                }
+                session.call(
+                    "Fetch.fulfillRequest",
+                    json!({ "requestId": id, "responseCode": 200, "responseHeaders": headers, "body": B64.encode(body) }),
+                )
+            }
+            Err(_) => not_found(session, id),
+        },
+        serve::Resolved::NotFound => not_found(session, id),
+        serve::Resolved::Foreign => {
+            record_blocked(shared, url.to_owned());
+            session.call(
+                "Fetch.failRequest",
+                json!({ "requestId": id, "errorReason": "BlockedByClient" }),
+            )
+        }
+    };
+}
+
+fn not_found(session: &Session, id: &str) -> Result<Value, CdpError> {
+    session.call(
+        "Fetch.fulfillRequest",
+        json!({ "requestId": id, "responseCode": 404, "responseHeaders": [{ "name": "Content-Type", "value": "text/plain" }], "body": B64.encode("not found") }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_blocked_urls() {
+        assert_eq!(
+            blocked_target(
+                "Refused to connect to 'https://example.com/x?y=1' because it violates the following Content Security Policy directive"
+            ),
+            "https://example.com/x?y=1"
+        );
+        assert_eq!(
+            blocked_target("Fetch API cannot load https://a.b/c. Refused to connect"),
+            "https://a.b/c"
+        );
+        assert_eq!(
+            blocked_target("net::ERR_BLOCKED_BY_CLIENT"),
+            "net::ERR_BLOCKED_BY_CLIENT"
+        );
+    }
+
+    #[test]
+    fn parses_valid_meta() {
+        let m = parse_meta(&json!({"id": "x", "fps": [30000, 1001], "durationInFrames": 90, "width": 1920, "height": 1080})).unwrap();
+        assert_eq!(m.fps, FrameRate::ntsc_30());
+        assert_eq!((m.width, m.height, m.duration_in_frames), (1920, 1080, 90));
+    }
+
+    #[test]
+    fn rejects_bad_meta() {
+        for v in [
+            json!({"fps": [0, 1], "durationInFrames": 1, "width": 2, "height": 2}),
+            json!({"fps": [30, 1], "durationInFrames": 0, "width": 2, "height": 2}),
+            json!({"fps": [30, 1], "durationInFrames": 1, "width": 3, "height": 2}),
+            json!({"fps": [30, 1], "durationInFrames": 1, "width": 2, "height": 99999}),
+            json!({"fps": "30", "durationInFrames": 1, "width": 2, "height": 2}),
+        ] {
+            assert!(parse_meta(&v).is_err(), "{v}");
+        }
+    }
+
+    #[test]
+    fn clock_shim_has_config_placeholder() {
+        assert!(CLOCK_JS.contains("__KHEPRI_CONFIG__"));
+    }
+}

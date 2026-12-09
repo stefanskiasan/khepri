@@ -7,6 +7,7 @@
  */
 
 import {
+  holdsSettled,
   PAGE_PROTOCOL,
   Rational,
   resolveProps,
@@ -84,6 +85,7 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
       durationInFrames: comp.durationInFrames,
     });
     state = (options.setup ? await options.setup(env) : undefined) as State;
+    await holdsSettled();
     await document.fonts.ready;
   })();
 
@@ -112,6 +114,7 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
         seconds: time.toNumber(),
         progress: frame / last,
       });
+      await holdsSettled();
       await document.fonts.ready;
     },
   };

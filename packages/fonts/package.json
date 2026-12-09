@@ -1,0 +1,18 @@
+{
+  "name": "@khepri/fonts",
+  "version": "0.0.1",
+  "description": "Fonts embedded in Khepri bundles for machine-independent text rendering (Inter 4.1, OFL)",
+  "license": "Apache-2.0 AND OFL-1.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src"],
+  "dependencies": {
+    "@khepri/core": "0.0.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "sideEffects": false
+}

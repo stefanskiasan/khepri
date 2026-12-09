@@ -71,8 +71,10 @@ jobs:
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - run: engine/target/release/khepri browser install
       - run: npm ci --ignore-scripts
-      - name: Render example
-        run: npm run khepri -- render examples/hello/video.ts -o hello.mp4
+      - name: Verify determinism
+        run: npm run khepri -- verify examples/hello/video.ts
+      - name: Render example (4 pages)
+        run: npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
       - name: Check output
         run: |
           frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 hello.mp4)

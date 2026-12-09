@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { defineComposition, Easing, interpolate, random, spring } from '@khepri/core';
 import { mount } from '@khepri/vanilla';
+import { loadInter } from '@khepri/fonts';
 
 const composition = defineComposition({
   id: 'hello-khepri',
@@ -27,8 +28,9 @@ const composition = defineComposition({
 });
 
 mount(composition, {
-  setup({ root, props, width, height }) {
-    root.style.fontFamily = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+  async setup({ root, props, width, height }) {
+    await loadInter(); // embedded font: identical text on every machine
+    root.style.fontFamily = 'Inter';
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;

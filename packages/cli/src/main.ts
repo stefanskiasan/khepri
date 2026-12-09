@@ -15,7 +15,8 @@ import { build } from 'esbuild';
 const HELP = `khepri — deterministic, secure-by-default programmatic video
 
 USAGE:
-  khepri render <entry.ts|bundle-dir> [-o out.mp4] [--props JSON] [--frames A-B] [--crf N] [-v]
+  khepri render <entry.ts|bundle-dir> [-o out.mp4] [-j N] [--props JSON] [--frames A-B] [--crf N] [-v]
+  khepri verify <entry.ts|bundle-dir> [--samples N] [--save-diffs DIR] [--props JSON]
   khepri bundle <entry.ts> -o <dir>
   khepri browser install|path
 
@@ -29,6 +30,13 @@ const INDEX_HTML = `<!doctype html>
 <body><script type="module" src="./main.js"></script></body>
 </html>
 `;
+
+const ASSET_EXTENSIONS = [
+  '.woff2', '.woff', '.ttf', '.otf',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg',
+  '.mp4', '.webm', '.mp3', '.wav', '.ogg',
+  '.json5', '.txt', '.bin', '.wasm',
+];
 
 function engineBinary(): string {
   const fromEnv = process.env.KHEPRI_ENGINE;
@@ -56,6 +64,9 @@ async function bundle(entry: string, outDir: string): Promise<void> {
     sourcemap: 'linked',
     logLevel: 'silent',
     legalComments: 'none',
+    // Assets become files inside the bundle (served by the engine, offline).
+    loader: Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])),
+    assetNames: 'assets/[name]-[hash]',
   });
   for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
   writeFileSync(join(outDir, 'index.html'), INDEX_HTML);
@@ -76,15 +87,16 @@ async function main(argv: string[]): Promise<number> {
     case 'help':
       process.stdout.write(HELP);
       return 0;
-    case 'render': {
+    case 'render':
+    case 'verify': {
       const [entry, ...pass] = rest;
-      if (!entry) throw new Error('render needs an entry file or bundle directory');
+      if (!entry) throw new Error(`${cmd} needs an entry file or bundle directory`);
       const abs = resolve(entry);
-      if (existsSync(abs) && statSync(abs).isDirectory()) return runEngine(['render', abs, ...pass]);
+      if (existsSync(abs) && statSync(abs).isDirectory()) return runEngine([cmd, abs, ...pass]);
       const dir = mkdtempSync(join(tmpdir(), 'khepri-bundle-'));
       try {
         await bundle(abs, dir);
-        return runEngine(['render', dir, ...pass]);
+        return runEngine([cmd, dir, ...pass]);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

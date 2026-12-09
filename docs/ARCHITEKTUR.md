@@ -191,11 +191,45 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 |---|---|---|
 | **M0: Gerüst** ✅ | pnpm-Monorepo, TypeScript, Vitest, Lint, CI mit SBOM und Provenance, Apache-2.0, CONTRIBUTING, SECURITY.md | Leeres, sauberes Repo |
 | **M1: „Hello Khepri“** ✅ (09.12.2026) | `core` (Zeit, Komposition, Sequenzen, Schema), `vanilla`-Adapter, Renderer mit Chrome-Screenshot (PNG) → FFmpeg → MP4, CLI `khepri render` | Erstes MP4 aus Code |
-| **M2: Reproduzierbarkeit** | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
+| **M2: Reproduzierbarkeit** ✅ (09.12.2026, ohne `beginFrame`) | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
 | **M3: Adapter und Medien** | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+
+## 5a. Erkenntnisse aus der Umsetzung
+
+### Chrome-Paint-Zustand hängt von der Vorgeschichte ab (gefunden in M2)
+
+`khepri verify` hat gezeigt: Dasselbe Bild hat in Chrome **andere Pixel**, je nachdem, welche Bilder vorher gerendert wurden.
+
+- **Beispiel:** Ein Text mit `text-shadow`, dessen `opacity` in früheren Bildern animiert war, weicht später um 1/255 ab, in einem Bereich von etwa 800 Pixeln.
+- **Reproduzierbar ohne Khepri:** Der Effekt tritt in reinem Chrome auf, mit und ohne GPU und unabhängig von `--disable-partial-raster`.
+- **Folgen:** Jedes Chrome-basierte Werkzeug, das Abschnitte ohne Vorgeschichte rendert (Lambda-Abschnitte, parallele Worker), erzeugt dadurch potenziell Nähte.
+
+**Lösung in Khepri:** Vor jeder Aufnahme setzt die Uhr kurz `will-change: transform` auf `<html>` und entfernt es wieder.
+- Chrome verwirft damit den historischen Paint-Zustand. Jedes Bild ist pixelgleich mit einem frischen Render.
+- Die Kosten sind kaum messbar (etwa 4 %).
+- `contain: paint` funktioniert ebenfalls. `display: none` funktioniert auch, startet aber CSS-Animationen neu. `isolation` und `filter` auf `<html>` helfen nicht.
+- Reproduktion: `docs/experiments/paint-history.mjs`.
+
+### Erzwungene Reproduzierbarkeit (Stand M2)
+
+| Quelle | Behandlung |
+|---|---|
+| `Date`, `performance.now` | Filmzeit, feste Epoche 2000-01-01Z |
+| `setTimeout`/`setInterval`/rAF | Virtuelle Warteschlangen, von der Engine pro Bild weitergeschaltet |
+| `Math.random`, `crypto.getRandomValues`/`randomUUID` | Geseedet (`--seed`), pro Bild neu geseedet, dadurch unabhängig von Reihenfolge und Parallelität |
+| CSS-Animationen/-Transitions, WAAPI | Pausiert, `currentTime` = Filmzeit (Start bei t = 0, wenn beim Laden vorhanden) |
+| Timer aus dem Setup, die beim Start noch laufen | **Fehler** (würden auf Echtzeit weiterlaufen) |
+| Web/Shared/Service Worker | **Fehler** (Unterstützung geplant) |
+| Netzwerk außerhalb des Bundles | Blockiert und gemeldet |
+| Schriften | `@khepri/fonts` (Inter 4.1 eingebettet), `loadFont()` für eigene Schriften |
+| Asynchrone Assets | `hold()`/`withHold()`, bei Timeout Fehler mit Label |
+| Paint-Vorgeschichte | Pro Bild zurückgesetzt (siehe oben) |
+| Bewiesen durch | `khepri verify`: zwei frische Browser, entgegengesetzte Reihenfolge, dazu eine Wiederholung, Pixel-Hash-Vergleich |
+
+**Noch offen:** `beginFrame` (nur Linux), `AudioContext` (kommt mit Audio in M3), iframes mit eigener Uhr, Schutz vor System-Schriften (Lint).
 
 ## 6. Offene Entscheidungen
 

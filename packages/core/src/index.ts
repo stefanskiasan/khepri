@@ -12,3 +12,4 @@ export {
 } from './composition.ts';
 export { interpolate, spring, random, Easing, type InterpolateOptions, type SpringConfig } from './animate.ts';
 export { PAGE_PROTOCOL, type KhepriPage, type PageMeta } from './page.ts';
+export { hold, withHold, holdsSettled, openHolds, HoldTimeoutError, type HoldOptions } from './hold.ts';

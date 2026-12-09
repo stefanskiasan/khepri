@@ -8,8 +8,9 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M1 — first renders.** TypeScript compositions render to MP4
-> through the Rust engine (macOS/Linux). Determinism enforcement lands in M2.
+> ⚠️ **Status: M2 — enforced determinism.** Virtual clock, seeded randomness,
+> paused CSS animations, embedded fonts, parallel rendering (bit-identical to
+> single-page), and `khepri verify` to prove it. macOS/Linux.
 > See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
 
 ## Quick start
@@ -18,7 +19,8 @@ a small, auditable **Rust engine**.
 npm ci
 cargo build --release --manifest-path engine/Cargo.toml
 engine/target/release/khepri browser install     # pinned + SHA-256 verified
-npm run khepri -- render examples/hello/video.ts -o hello.mp4
+npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
+npm run khepri -- verify examples/hello/video.ts   # proves pixel-identical re-renders
 npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 
@@ -73,6 +75,7 @@ engine/            Rust workspace (khepri-engine): CDP, capture, encode, audio, 
   crates/khepri-cli      the `khepri` binary
 packages/core      @khepri/core — compositions, schemas, exact time, animation
 packages/vanilla   @khepri/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
+packages/fonts     @khepri/fonts — embedded fonts (Inter 4.1, OFL)
 packages/cli       @khepri/cli — bundles with esbuild, drives the engine
 examples/hello     the scarab rolls the sun across the sky
 spec/              cross-language conformance corpora

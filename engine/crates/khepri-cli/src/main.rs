@@ -14,15 +14,23 @@ USAGE:
 
 COMMANDS:
     render <BUNDLE_DIR>   Render a bundled composition to MP4
-        -o, --output <FILE>     Output file            [default: out.mp4]
-            --props <JSON>      Props as JSON (validated by the composition schema)
-            --frames <A-B>      Only render frames A..=B
-            --crf <N>           Quality, lower is better [default: 18]
-        -v, --verbose           Show page console output
+        -o, --output <FILE>       Output file                [default: out.mp4]
+        -j, --concurrency <N>     Pages rendering in parallel [default: half the cores, max 8]
+            --crf <N>             Quality, lower is better    [default: 18]
+    verify <BUNDLE_DIR>   Prove frames are reproducible (two fresh browsers,
+                          opposite orders, plus a repeat) — exits 1 on mismatch
+            --samples <N>         Frames to check             [default: 24]
+            --save-diffs <DIR>    Write mismatching frame pairs here
     browser install       Download the pinned, hash-verified chrome-headless-shell
     browser path          Print the browser Khepri will use
 
-    verify, capture, studio, check    (planned)
+    Shared options for render and verify:
+            --props <JSON>        Props as JSON (validated by the composition schema)
+            --frames <A-B>        Only frames A..=B
+            --seed <TEXT>         Seed for Math.random/crypto in the page [default: khepri]
+        -v, --verbose             Show page console output
+
+    capture, studio, check    (planned)
 
 OPTIONS:
     -h, --help       Print help
@@ -32,11 +40,11 @@ Most users run `npx khepri render video.ts` (the npm CLI bundles TypeScript
 and calls this engine).
 ";
 
-type Res = Result<(), String>;
+type Res = Result<ExitCode, String>;
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("khepri: {e}");
             ExitCode::FAILURE
@@ -44,32 +52,36 @@ fn main() -> ExitCode {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)] // used as `map_err(err)`
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
 fn run() -> Res {
     use lexopt::prelude::*;
     let mut parser = lexopt::Parser::from_env();
-    let Some(arg) = parser.next().map_err(|e| e.to_string())? else {
+    let Some(arg) = parser.next().map_err(err)? else {
         print!("{HELP}");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
     match arg {
         Short('h') | Long("help") => {
             print!("{HELP}");
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Short('V') | Long("version") => {
             println!("khepri {VERSION}");
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Value(cmd) => match cmd.to_string_lossy().as_ref() {
             "help" => {
                 print!("{HELP}");
-                Ok(())
+                Ok(ExitCode::SUCCESS)
             }
             "render" => cmd_render(&mut parser),
+            "verify" => cmd_verify(&mut parser),
             "browser" => cmd_browser(&mut parser),
-            c @ ("verify" | "capture" | "studio" | "check") => {
-                Err(format!("`{c}` is not implemented yet"))
-            }
+            c @ ("capture" | "studio" | "check") => Err(format!("`{c}` is not implemented yet")),
             other => Err(format!("unknown command `{other}` (see `khepri --help`)")),
         },
         other => Err(other.unexpected().to_string()),
@@ -88,68 +100,137 @@ fn parse_frames(s: &str) -> Result<std::ops::Range<u64>, String> {
     Ok(a..b + 1)
 }
 
-fn cmd_render(parser: &mut lexopt::Parser) -> Res {
-    use lexopt::prelude::*;
-    let mut bundle: Option<PathBuf> = None;
-    let mut output = PathBuf::from("out.mp4");
-    let mut props = None;
-    let mut frames = None;
-    let mut crf: u8 = 18;
-    let mut verbose = false;
-    while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
+/// An owned command-line argument (lexopt's `Arg` borrows the parser).
+enum Arg {
+    Short(char),
+    Long(String),
+    Value(std::ffi::OsString),
+}
+
+impl Arg {
+    fn own(a: lexopt::Arg<'_>) -> Self {
+        match a {
+            lexopt::Arg::Short(c) => Self::Short(c),
+            lexopt::Arg::Long(l) => Self::Long(l.to_owned()),
+            lexopt::Arg::Value(v) => Self::Value(v),
+        }
+    }
+
+    fn unexpected(self) -> String {
+        match self {
+            Self::Short(c) => format!("unexpected option -{c}"),
+            Self::Long(l) => format!("unexpected option --{l}"),
+            Self::Value(v) => format!("unexpected argument {}", v.to_string_lossy()),
+        }
+    }
+}
+
+/// Options shared by render and verify.
+#[derive(Default)]
+struct Common {
+    bundle: Option<PathBuf>,
+    props: Option<serde_json::Value>,
+    frames: Option<std::ops::Range<u64>>,
+    seed: Option<String>,
+    verbose: bool,
+}
+
+impl Common {
+    /// Tries to consume a shared option; returns false if `arg` is not one.
+    fn take(&mut self, arg: &Arg, parser: &mut lexopt::Parser) -> Result<bool, String> {
         match arg {
-            Short('o') | Long("output") => {
-                output = parser.value().map_err(|e| e.to_string())?.into();
-            }
-            Long("props") => {
-                let raw = parser.value().map_err(|e| e.to_string())?;
-                let raw = raw.to_string_lossy();
-                props = Some(
-                    serde_json::from_str::<serde_json::Value>(&raw)
+            Arg::Long(l) if l == "props" => {
+                let raw = parser.value().map_err(err)?;
+                self.props = Some(
+                    serde_json::from_str(&raw.to_string_lossy())
                         .map_err(|e| format!("--props is not valid JSON: {e}"))?,
                 );
             }
-            Long("frames") => {
-                frames = Some(parse_frames(
-                    &parser.value().map_err(|e| e.to_string())?.to_string_lossy(),
+            Arg::Long(l) if l == "frames" => {
+                self.frames = Some(parse_frames(
+                    &parser.value().map_err(err)?.to_string_lossy(),
                 )?);
             }
-            Long("crf") => {
-                crf = parser
-                    .value()
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .parse()
-                    .ok()
-                    .filter(|c| *c <= 51)
-                    .ok_or("--crf must be 0-51")?;
+            Arg::Long(l) if l == "seed" => {
+                self.seed = Some(parser.value().map_err(err)?.to_string_lossy().into_owned());
             }
-            Short('v') | Long("verbose") => verbose = true,
-            Value(v) if bundle.is_none() => bundle = Some(v.into()),
-            other => return Err(other.unexpected().to_string()),
+            Arg::Short('v') => self.verbose = true,
+            Arg::Long(l) if l == "verbose" => self.verbose = true,
+            Arg::Value(v) if self.bundle.is_none() => self.bundle = Some(PathBuf::from(v)),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn into_source(self, cmd: &str) -> Result<khepri_render::Source, String> {
+        let bundle = self
+            .bundle
+            .ok_or_else(|| format!("{cmd} needs a bundle directory (see `khepri --help`)"))?;
+        let exe = khepri_browser::locate().map_err(err)?;
+        if !exe.verified {
+            eprintln!(
+                "khepri: warning: using an unverified browser from KHEPRI_CHROME ({})",
+                exe.path.display()
+            );
+        }
+        Ok(khepri_render::Source {
+            bundle,
+            chrome: exe.path,
+            props: self.props,
+            seed: self.seed.unwrap_or_else(|| "khepri".into()),
+            verbose: self.verbose,
+        })
+    }
+}
+
+fn parse_num<T: std::str::FromStr>(parser: &mut lexopt::Parser, name: &str) -> Result<T, String> {
+    parser
+        .value()
+        .map_err(err)?
+        .to_string_lossy()
+        .parse()
+        .map_err(|_| format!("{name} expects a number"))
+}
+
+fn cmd_render(parser: &mut lexopt::Parser) -> Res {
+    let mut common = Common::default();
+    let mut output = PathBuf::from("out.mp4");
+    let mut crf: u8 = 18;
+    let mut concurrency = khepri_render::default_concurrency();
+    while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
+        if common.take(&arg, parser)? {
+            continue;
+        }
+        match arg {
+            Arg::Short('o') => output = parser.value().map_err(err)?.into(),
+            Arg::Long(l) if l == "output" => output = parser.value().map_err(err)?.into(),
+            Arg::Short('j') => {
+                concurrency = parse_num::<usize>(parser, "--concurrency")?.clamp(1, 64);
+            }
+            Arg::Long(l) if l == "concurrency" => {
+                concurrency = parse_num::<usize>(parser, "--concurrency")?.clamp(1, 64);
+            }
+            Arg::Long(l) if l == "crf" => {
+                crf = parse_num(parser, "--crf")?;
+                if crf > 51 {
+                    return Err("--crf must be 0-51".into());
+                }
+            }
+            other => return Err(other.unexpected()),
         }
     }
-    let bundle = bundle.ok_or("render needs a bundle directory (see `khepri --help`)")?;
-
-    let exe = khepri_browser::locate().map_err(|e| e.to_string())?;
-    if !exe.verified {
-        eprintln!(
-            "khepri: warning: using an unverified browser from KHEPRI_CHROME ({})",
-            exe.path.display()
-        );
-    }
+    let frames = common.frames.clone();
+    let source = common.into_source("render")?;
     let ffmpeg = khepri_encode::find_ffmpeg()
         .ok_or_else(|| khepri_encode::EncodeError::NotFound.to_string())?;
 
     let opts = khepri_render::RenderOptions {
-        bundle,
+        source,
         output: output.clone(),
-        chrome: exe.path,
         ffmpeg,
-        props,
         frames,
         crf,
-        verbose,
+        concurrency,
     };
     let mut last = std::time::Instant::now();
     let report = khepri_render::render(&opts, |done, total| {
@@ -168,29 +249,94 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     #[allow(clippy::cast_precision_loss)]
     let fps = report.frames as f64 / secs.max(1e-9);
     eprintln!(
-        "✓ {} → {} ({}x{}, {} frames @ {} fps) in {secs:.1}s ({fps:.1} frames/s)",
+        "✓ {} → {} ({}x{}, {} frames @ {} fps) in {secs:.1}s ({fps:.1} frames/s, {} pages)",
         report.meta.id,
         output.display(),
         report.meta.width,
         report.meta.height,
         report.frames,
         report.meta.fps.as_rational(),
+        report.concurrency,
     );
-    if !report.blocked_requests.is_empty() {
+    print_blocked(&report.blocked_requests);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_blocked(blocked: &[String]) {
+    if !blocked.is_empty() {
         eprintln!(
             "⚠ blocked {} network request(s) (rendering is offline by design):",
-            report.blocked_requests.len()
+            blocked.len()
         );
-        for u in report.blocked_requests.iter().take(10) {
+        for u in blocked.iter().take(10) {
             eprintln!("    {u}");
         }
     }
-    Ok(())
+}
+
+fn cmd_verify(parser: &mut lexopt::Parser) -> Res {
+    let mut common = Common::default();
+    let mut samples = 24usize;
+    let mut save_diffs = None;
+    while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
+        if common.take(&arg, parser)? {
+            continue;
+        }
+        match arg {
+            Arg::Long(l) if l == "samples" => {
+                samples = parse_num::<usize>(parser, "--samples")?.clamp(2, 10_000);
+            }
+            Arg::Long(l) if l == "save-diffs" => {
+                save_diffs = Some(PathBuf::from(parser.value().map_err(err)?));
+            }
+            other => return Err(other.unexpected()),
+        }
+    }
+    let frames = common.frames.clone();
+    let source = common.into_source("verify")?;
+    eprintln!("verifying: two fresh browsers, opposite orders, plus a repeat …");
+    let report = khepri_render::verify(&khepri_render::VerifyOptions {
+        source,
+        frames,
+        samples,
+        save_diffs: save_diffs.clone(),
+    })
+    .map_err(err)?;
+    let secs = report.elapsed.as_secs_f64();
+    if report.mismatches.is_empty() {
+        eprintln!(
+            "✓ {} is deterministic: {} frames pixel-identical across independent renders ({secs:.1}s)",
+            report.meta.id,
+            report.checked.len()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprintln!(
+        "✗ {} is NOT deterministic: {} of {} checks differ",
+        report.meta.id,
+        report.mismatches.len(),
+        report.checked.len() + 1
+    );
+    for m in &report.mismatches {
+        let why = match m.kind {
+            "repeat" => "re-rendering the same frame later gave different pixels",
+            _ => "a fresh render in a different order gave different pixels",
+        };
+        eprintln!("    frame {}: {why}", m.frame);
+    }
+    eprintln!(
+        "hint: render() must depend only on its context (frame/time/props). Look for state that\n      \
+         accumulates across frames, or animations/timers started outside render()."
+    );
+    if let Some(dir) = save_diffs {
+        eprintln!("frame pairs saved to {}", dir.display());
+    }
+    Ok(ExitCode::from(1))
 }
 
 fn cmd_browser(parser: &mut lexopt::Parser) -> Res {
     use lexopt::prelude::*;
-    let sub = match parser.next().map_err(|e| e.to_string())? {
+    let sub = match parser.next().map_err(err)? {
         Some(Value(v)) => v.to_string_lossy().into_owned(),
         _ => return Err("usage: khepri browser <install|path>".into()),
     };
@@ -216,15 +362,15 @@ fn cmd_browser(parser: &mut lexopt::Parser) -> Res {
                 e.to_string()
             })?;
             eprintln!("\n✓ verified (SHA-256) and installed: {}", exe.display());
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         "path" => {
-            let exe = khepri_browser::locate().map_err(|e| e.to_string())?;
+            let exe = khepri_browser::locate().map_err(err)?;
             println!("{}", exe.path.display());
             if !exe.verified {
                 eprintln!("(unverified: from KHEPRI_CHROME)");
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         other => Err(format!("unknown browser command `{other}`")),
     }
