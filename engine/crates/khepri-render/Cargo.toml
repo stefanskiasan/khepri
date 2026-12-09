@@ -1,0 +1,19 @@
+[package]
+name = "khepri-render"
+description = "Render orchestration for Khepri: serve, seek, capture, encode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+khepri-time.workspace = true
+khepri-cdp.workspace = true
+khepri-browser.workspace = true
+khepri-encode.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+[lints]
+workspace = true

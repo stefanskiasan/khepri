@@ -2,6 +2,7 @@ export { Rational, FrameRate, TimeError } from './time.ts';
 export {
   defineComposition,
   resolveProps,
+  resolveSize,
   CompositionError,
   type Composition,
   type CompositionConfig,
@@ -9,3 +10,5 @@ export {
   type AspectPreset,
   type Size,
 } from './composition.ts';
+export { interpolate, spring, random, Easing, type InterpolateOptions, type SpringConfig } from './animate.ts';
+export { PAGE_PROTOCOL, type KhepriPage, type PageMeta } from './page.ts';

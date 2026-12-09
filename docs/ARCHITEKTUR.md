@@ -189,8 +189,8 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 
 | Phase | Inhalt | Ergebnis |
 |---|---|---|
-| **M0: Gerüst** | pnpm-Monorepo, TypeScript, Vitest, Lint, CI mit SBOM und Provenance, Apache-2.0, CONTRIBUTING, SECURITY.md | Leeres, sauberes Repo |
-| **M1: „Hello Khepri“** | `core` (Zeit, Komposition, Sequenzen, Schema), `vanilla`-Adapter, Renderer mit Chrome-Screenshot (PNG) → FFmpeg → MP4, CLI `khepri render` | Erstes MP4 aus Code |
+| **M0: Gerüst** ✅ | pnpm-Monorepo, TypeScript, Vitest, Lint, CI mit SBOM und Provenance, Apache-2.0, CONTRIBUTING, SECURITY.md | Leeres, sauberes Repo |
+| **M1: „Hello Khepri“** ✅ (09.12.2026) | `core` (Zeit, Komposition, Sequenzen, Schema), `vanilla`-Adapter, Renderer mit Chrome-Screenshot (PNG) → FFmpeg → MP4, CLI `khepri render` | Erstes MP4 aus Code |
 | **M2: Reproduzierbarkeit** | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
 | **M3: Adapter und Medien** | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |

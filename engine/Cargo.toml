@@ -7,7 +7,21 @@ version = "0.0.1"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/khepri-video/khepri"
-rust-version = "1.85"
+rust-version = "1.87"
+
+[workspace.dependencies]
+khepri-time = { path = "crates/khepri-time" }
+khepri-cdp = { path = "crates/khepri-cdp" }
+khepri-browser = { path = "crates/khepri-browser" }
+khepri-encode = { path = "crates/khepri-encode" }
+khepri-render = { path = "crates/khepri-render" }
+serde_json = "1.0.157"
+base64 = "0.23.1"
+sha2 = "0.11.3"
+ureq = "3.6.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+command-fds = "0.3.4"
+lexopt = "0.3.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -15,6 +29,7 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
+doc_markdown = "allow"
 
 [profile.release]
 lto = "thin"

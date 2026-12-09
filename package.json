@@ -3,7 +3,10 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
   "engines": {
     "node": ">=22.18"
   },
@@ -11,7 +14,8 @@
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:engine": "cargo test --manifest-path engine/Cargo.toml",
-    "lint:engine": "cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings"
+    "lint:engine": "cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings",
+    "khepri": "node packages/cli/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

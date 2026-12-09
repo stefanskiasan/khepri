@@ -8,8 +8,45 @@ Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
 JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
 a small, auditable **Rust engine**.
 
-> ⚠️ **Status: M0 — foundation.** Nothing renders yet. See the
-> [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
+> ⚠️ **Status: M1 — first renders.** TypeScript compositions render to MP4
+> through the Rust engine (macOS/Linux). Determinism enforcement lands in M2.
+> See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
+
+## Quick start
+
+```sh
+npm ci
+cargo build --release --manifest-path engine/Cargo.toml
+engine/target/release/khepri browser install     # pinned + SHA-256 verified
+npm run khepri -- render examples/hello/video.ts -o hello.mp4
+npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
+```
+
+```ts
+import { z } from 'zod';
+import { defineComposition, spring } from '@khepri/core';
+import { mount } from '@khepri/vanilla';
+
+const hello = defineComposition({
+  id: 'hello',
+  schema: z.object({ title: z.string() }),
+  defaultProps: { title: 'Hello' },
+  fps: 30,
+  durationInFrames: 90,
+  size: '16:9', // or ['16:9', '9:16', '1:1']
+});
+
+mount(hello, {
+  setup: ({ root, props }) => {
+    const h1 = root.appendChild(document.createElement('h1'));
+    h1.textContent = props.title;
+    return { h1 };
+  },
+  render: ({ state, seconds }) => {
+    state.h1.style.transform = `scale(${spring({ time: seconds })})`;
+  },
+});
+```
 
 ## Why another video framework?
 
@@ -28,16 +65,23 @@ a small, auditable **Rust engine**.
 
 ```
 engine/            Rust workspace (khepri-engine): CDP, capture, encode, audio, sandbox, CLI
-  crates/khepri-time   exact rational time (shared corpus with the TS SDK)
-  crates/khepri-cli    the `khepri` binary
-packages/core      @khepri/core — compositions, schemas, exact time (TypeScript)
+  crates/khepri-time     exact rational time (shared corpus with the TS SDK)
+  crates/khepri-cdp      minimal CDP client (pipe transport, no debugging port)
+  crates/khepri-browser  pinned, hash-verified chrome-headless-shell; hardened launch
+  crates/khepri-encode   FFmpeg backend (protocol whitelist, BT.709 color)
+  crates/khepri-render   serve-via-CDP-Fetch (network denied), seek, capture, encode
+  crates/khepri-cli      the `khepri` binary
+packages/core      @khepri/core — compositions, schemas, exact time, animation
+packages/vanilla   @khepri/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
+packages/cli       @khepri/cli — bundles with esbuild, drives the engine
+examples/hello     the scarab rolls the sun across the sky
 spec/              cross-language conformance corpora
 docs/              architecture (German) and
 ```
 
 ## Development
 
-Requirements: Rust (stable), Node ≥ 22.18.
+Requirements: Rust (stable), Node ≥ 22.18, FFmpeg.
 
 ```sh
 npm ci            # installs dev tooling only; install scripts are disabled

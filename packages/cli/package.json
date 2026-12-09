@@ -1,0 +1,20 @@
+{
+  "name": "@khepri/cli",
+  "version": "0.0.1",
+  "description": "The khepri command line (bundles compositions and drives the Rust engine)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "khepri": "./src/main.ts"
+  },
+  "files": ["src"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  }
+}

@@ -1,0 +1,32 @@
+/**
+ * The page protocol between adapters (running in the browser) and the Rust
+ * engine. Version 1. Keep in sync with `engine/crates/khepri-render`.
+ */
+
+export const PAGE_PROTOCOL = 1 as const;
+
+export interface PageMeta {
+  readonly id: string;
+  /** Frame rate as [numerator, denominator]. */
+  readonly fps: readonly [number, number];
+  readonly durationInFrames: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface KhepriPage {
+  readonly protocol: typeof PAGE_PROTOCOL;
+  readonly meta: PageMeta;
+  /** Resolves when assets, fonts and props are ready. */
+  readonly ready: Promise<void>;
+  /** Draws `frame` and resolves once it is fully painted. */
+  seek(frame: number): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    __khepri?: KhepriPage;
+    /** Injected by the engine before any page script runs. */
+    readonly __khepriProps?: unknown;
+  }
+}

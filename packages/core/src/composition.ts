@@ -7,28 +7,42 @@
 
 import { FrameRate } from './time.ts';
 
-/** Minimal Standard Schema v1 interface (vendored type, no runtime dep). */
+/**
+ * Standard Schema v1 (https://standardschema.dev), declared here so Khepri has
+ * no runtime dependency. Matches the published spec exactly, so Zod, Valibot,
+ * ArkType, … schemas are accepted as-is.
+ */
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
-  readonly '~standard': {
-    readonly version: 1;
-    readonly vendor: string;
-    readonly validate: (
-      value: unknown,
-    ) =>
-      | StandardSchemaV1.Result<Output>
-      | Promise<StandardSchemaV1.Result<Output>>;
-    readonly types?: { readonly input: Input; readonly output: Output };
-  };
+  readonly '~standard': StandardSchemaV1.Props<Input, Output>;
 }
 
 export declare namespace StandardSchemaV1 {
-  type Result<Output> =
-    | { readonly value: Output; readonly issues?: undefined }
-    | { readonly issues: ReadonlyArray<Issue> };
+  interface Props<Input = unknown, Output = Input> {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>;
+    readonly types?: Types<Input, Output> | undefined;
+  }
+  type Result<Output> = SuccessResult<Output> | FailureResult;
+  interface SuccessResult<Output> {
+    readonly value: Output;
+    readonly issues?: undefined;
+  }
+  interface FailureResult {
+    readonly issues: ReadonlyArray<Issue>;
+  }
   interface Issue {
     readonly message: string;
-    readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>;
+    readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined;
   }
+  interface PathSegment {
+    readonly key: PropertyKey;
+  }
+  interface Types<Input = unknown, Output = Input> {
+    readonly input: Input;
+    readonly output: Output;
+  }
+  type InferInput<S extends StandardSchemaV1> = NonNullable<S['~standard']['types']>['input'];
   type InferOutput<S extends StandardSchemaV1> = NonNullable<S['~standard']['types']>['output'];
 }
 
@@ -37,6 +51,28 @@ export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9';
 export interface Size {
   readonly width: number;
   readonly height: number;
+}
+
+const PRESET_RATIOS: Record<AspectPreset, readonly [number, number]> = {
+  '16:9': [16, 9],
+  '9:16': [9, 16],
+  '1:1': [1, 1],
+  '4:5': [4, 5],
+  '4:3': [4, 3],
+  '21:9': [21, 9],
+};
+
+/**
+ * Resolves a preset to pixels: the short side is `shortSide` (default 1080),
+ * the long side follows the ratio, rounded to an even number (encoders need it).
+ */
+export function resolveSize(size: Size | AspectPreset, shortSide = 1080): Size {
+  if (typeof size === 'object') return size;
+  const [w, h] = PRESET_RATIOS[size];
+  const even = (n: number) => Math.round(n / 2) * 2;
+  return w >= h
+    ? { width: even((shortSide * w) / h), height: shortSide }
+    : { width: shortSide, height: even((shortSide * h) / w) };
 }
 
 export interface CompositionConfig<S extends StandardSchemaV1> {
@@ -48,7 +84,7 @@ export interface CompositionConfig<S extends StandardSchemaV1> {
   /** Duration in frames. */
   readonly durationInFrames: number;
   /** One size, or several for responsive multi-format compositions. */
-  readonly size: Size | readonly (Size | AspectPreset)[];
+  readonly size: Size | AspectPreset | readonly (Size | AspectPreset)[];
 }
 
 export interface Composition<S extends StandardSchemaV1> {
@@ -76,7 +112,9 @@ export function defineComposition<S extends StandardSchemaV1>(
     throw new CompositionError(`durationInFrames must be a positive integer`);
   }
   const fps = typeof config.fps === 'number' ? new FrameRate(config.fps) : config.fps;
-  const sizes = Array.isArray(config.size) ? config.size : [config.size as Size];
+  const sizes: readonly (Size | AspectPreset)[] = Array.isArray(config.size)
+    ? config.size
+    : [config.size as Size | AspectPreset];
   if (sizes.length === 0) throw new CompositionError('at least one size is required');
   for (const s of sizes) {
     if (typeof s === 'object' && (!(s.width > 0) || !(s.height > 0) || s.width % 2 || s.height % 2)) {

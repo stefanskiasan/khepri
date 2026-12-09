@@ -49,3 +49,32 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
+
+  e2e:
+    name: End-to-end render (Linux)
+    needs: [engine, sdk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # Ubuntu's AppArmor blocks unprivileged user namespaces, which Chrome's
+      # sandbox needs. Khepri never disables the sandbox, so allow userns instead.
+      - name: Allow Chrome sandbox (user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+      - run: engine/target/release/khepri browser install
+      - run: npm ci --ignore-scripts
+      - name: Render example
+        run: npm run khepri -- render examples/hello/video.ts -o hello.mp4
+      - name: Check output
+        run: |
+          frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 hello.mp4)
+          test "$frames" = "150" || { echo "expected 150 frames, got $frames"; exit 1; }
+          ffprobe -v error -show_entries stream=color_primaries -of csv=p=0 hello.mp4 | grep -q bt709
