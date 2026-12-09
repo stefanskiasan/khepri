@@ -1,0 +1,19 @@
+{
+  "name": "@khepri/core",
+  "version": "0.0.1",
+  "description": "Exact time, compositions and schemas for Khepri — deterministic, secure-by-default programmatic video",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "dist"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "sideEffects": false
+}

@@ -1,0 +1,20 @@
+{
+  "name": "khepri-monorepo",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:engine": "cargo test --manifest-path engine/Cargo.toml",
+    "lint:engine": "cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,5 @@
+node_modules/
+target/
+dist/
+*.mp4
+.DS_Store
