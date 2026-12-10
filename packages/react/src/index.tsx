@@ -70,7 +70,8 @@ export function useTime(): number {
 
 export function useVideoConfig(): { fps: number; width: number; height: number; durationInFrames: number } {
   const t = useTimeline();
-  return { fps: t.fps, width: t.width, height: t.height, durationInFrames: t.totalFrames };
+  // Inside a <Sequence>: its length (clipped to the video); at the root: the whole video.
+  return { fps: t.fps, width: t.width, height: t.height, durationInFrames: Math.min(t.durationInFrames, t.totalFrames - t.from) };
 }
 
 /** The validated props of the composition. */
