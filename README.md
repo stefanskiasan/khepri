@@ -194,7 +194,7 @@ examples/lower-third transparent, responsive name banner (ProRes/WebM alpha, mot
 examples/captions  TransitionSeries (slide, wipe, iris) + karaoke captions from .srt
 examples/worker    Web Workers: Julia set computed in a worker + OffscreenCanvas animation
 spec/              cross-language conformance corpora
-docs/              architecture (German), README hero (docs/media/hero.tsx)
+docs/              architecture (German), threat model, README hero (docs/media/hero.tsx)
 site/              documentation website, plain HTML/CSS (`node scripts/site.ts --out _site` adds the gallery)
 ```
 
