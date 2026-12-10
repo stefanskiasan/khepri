@@ -64,8 +64,10 @@ for platform in $(echo "$PLATFORM" | tr ',' ' '); do
     want=$(echo "$SUMS" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0))['$target'])")
     fetch "https://github.com/$REPO/releases/download/v$VERSION/khepri-engine-$target.gz" "$want" "$HERE/dist/$arch/khepri"
   fi
-  want=$(node -p "require('$ROOT/packages/cli/src/ffmpeg.json').checksums['$target'].ffmpeg")
-  fetch "https://github.com/$REPO/releases/download/$FF_RELEASE/ffmpeg-$target.gz" "$want" "$HERE/dist/$arch/ffmpeg"
+  for tool in ffmpeg ffprobe; do
+    want=$(node -p "require('$ROOT/packages/cli/src/ffmpeg.json').checksums['$target'].$tool")
+    fetch "https://github.com/$REPO/releases/download/$FF_RELEASE/$tool-$target.gz" "$want" "$HERE/dist/$arch/$tool"
+  done
 done
 
 docker buildx build --platform "$PLATFORM" -t "$TAG" $OUTPUT "$HERE"

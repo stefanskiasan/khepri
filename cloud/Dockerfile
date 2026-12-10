@@ -25,10 +25,11 @@ RUN apt-get update \
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin khepri
 
 ARG TARGETARCH
-COPY --chmod=0555 dist/${TARGETARCH}/khepri dist/${TARGETARCH}/ffmpeg /opt/khepri/
+COPY --chmod=0555 dist/${TARGETARCH}/khepri dist/${TARGETARCH}/ffmpeg dist/${TARGETARCH}/ffprobe /opt/khepri/
 RUN mkdir /opt/khepri-cache && chown 10001:10001 /opt/khepri-cache
 
 ENV KHEPRI_FFMPEG=/opt/khepri/ffmpeg \
+    KHEPRI_FFPROBE=/opt/khepri/ffprobe \
     KHEPRI_CACHE_DIR=/opt/khepri-cache
 USER 10001:10001
 # Downloads chrome-headless-shell and checks it against the SHA-256 pinned in the engine.
