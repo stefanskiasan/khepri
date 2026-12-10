@@ -133,6 +133,7 @@ fn unique_profile_dir() -> std::io::Result<PathBuf> {
             std::process::id()
         ));
         // Private (0700): the profile holds the page's cache and storage.
+        #[allow(unused_mut)] // only changed on Unix
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

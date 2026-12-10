@@ -287,6 +287,7 @@ fn unpredictable() -> u64 {
 /// I/O failures.
 pub fn private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("{prefix}-{:016x}", unpredictable()));
+    #[allow(unused_mut)] // only changed on Unix
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
