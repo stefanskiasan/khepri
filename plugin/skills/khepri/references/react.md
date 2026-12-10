@@ -2,10 +2,10 @@
 
 ```ts
 import { defineComposition, interpolate, spring, random, Easing, fade, slide, wipe, zoom, iris,
-         parseSubtitles, fromWhisperJson, paginate, estimateWords, withHold } from '@khepri/core';
+         parseSubtitles, fromWhisperJson, paginate, estimateWords, withHold } from '@khepri-video/core';
 import { AbsoluteFill, Sequence, TransitionSeries, Video, Audio, Img, Captions, mountReact,
-         useCurrentFrame, useTime, useVideoConfig, useProps } from '@khepri/react';
-import { loadInter, loadFont } from '@khepri/fonts';
+         useCurrentFrame, useTime, useVideoConfig, useProps } from '@khepri-video/react';
+import { loadInter, loadFont } from '@khepri-video/fonts';
 ```
 
 ## Hooks
@@ -43,7 +43,7 @@ import { loadInter, loadFont } from '@khepri/fonts';
 Media must be imported: `import clip from './assets/clip.mp4'` (add a
 `declare module '*.mp4'` in `assets.d.ts` for TypeScript — the template has one).
 
-## Animation helpers (`@khepri/core`)
+## Animation helpers (`@khepri-video/core`)
 
 - `interpolate(value, [in…], [out…], { easing?, clamp? = true })` — piecewise, any number of stops.
 - `spring({ time, from? = 0, to? = 1, stiffness? = 170, damping? = 26, mass? = 1 })` —

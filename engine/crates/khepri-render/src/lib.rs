@@ -1,7 +1,7 @@
 //! Render orchestration: launch browser → serve bundle → seek on the virtual
 //! clock → capture → encode. Also `verify`, which proves reproducibility.
 //!
-//! Page protocol (implemented by `@khepri/vanilla` and future adapters):
+//! Page protocol (implemented by `@khepri-video/vanilla` and future adapters):
 //! ```text
 //! window.__khepri = {
 //!   protocol: 1,

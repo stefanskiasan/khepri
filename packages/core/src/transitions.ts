@@ -1,7 +1,7 @@
 /**
  * Transition presentations: pure functions from progress to CSS. They work
  * with any adapter (apply the returned style to an element) and power
- * <TransitionSeries> in @khepri/react. Deterministic by construction.
+ * <TransitionSeries> in @khepri-video/react. Deterministic by construction.
  */
 
 import { Easing } from './animate.ts';

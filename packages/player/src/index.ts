@@ -3,7 +3,7 @@
  * and plays it in the browser with the engine's own clock, so the preview
  * matches the render frame for frame.
  *
- *   <script type="module" src="@khepri/player"></script>
+ *   <script type="module" src="@khepri-video/player"></script>
  *   <khepri-player src="dist/index.html" controls></khepri-player>
  *
  * Attributes: src, props (JSON), controls, autoplay, loop, muted.

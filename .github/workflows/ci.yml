@@ -98,7 +98,7 @@ jobs:
           export KHEPRI_PACKAGES="$RUNNER_TEMP/pk" KHEPRI_ENGINE="$PWD/engine/target/release/khepri"
           cd "$RUNNER_TEMP"
           for t in react html vanilla; do
-            npx --yes --package="$RUNNER_TEMP/pk/khepri-cli-$(node -p "require('$GITHUB_WORKSPACE/packages/cli/package.json').version").tgz" -- khepri init "app-$t" --template "$t"
+            npx --yes --package="$RUNNER_TEMP/pk/khepri-video-cli-$(node -p "require('$GITHUB_WORKSPACE/packages/cli/package.json').version").tgz" -- khepri init "app-$t" --template "$t"
             (cd "app-$t" && npm run render && npm run check && test -s out/video.mp4)
             test -f "app-$t/.claude/skills/khepri/SKILL.md" && test -f "app-$t/.mcp.json"
           done

@@ -1,11 +1,11 @@
-# @khepri/fonts
+# @khepri-video/fonts
 
 Fonts shipped inside the render bundle so text looks identical on every
 machine. System fonts differ between macOS, Linux and Windows, which breaks
 reproducibility.
 
 ```ts
-import { loadInter } from '@khepri/fonts';
+import { loadInter } from '@khepri-video/fonts';
 
 mount(comp, {
   async setup({ root }) {

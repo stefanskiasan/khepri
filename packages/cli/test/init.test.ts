@@ -23,7 +23,7 @@ test('init creates a project that is ready for agents', async () => {
       }
       const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
       assert.equal(pkg.name, `my-${t}-video`);
-      assert.ok(pkg.devDependencies['@khepri/cli']);
+      assert.ok(pkg.devDependencies['@khepri-video/cli']);
       const mcp = JSON.parse(readFileSync(join(target, '.mcp.json'), 'utf8'));
       // Never fall back to whatever `khepri` is on the npm registry.
       assert.ok(mcp.mcpServers.khepri.args.includes('--no-install'));
@@ -40,7 +40,7 @@ test('init creates a project that is ready for agents', async () => {
 test('package specs follow KHEPRI_PACKAGES', () => {
   process.env.KHEPRI_PACKAGES = '/tmp/pk';
   try {
-    assert.match(packageSpec('@khepri/core'), /^file:\/tmp\/pk\/khepri-core-\d+\.\d+\.\d+\.tgz$/);
+    assert.match(packageSpec('@khepri-video/core'), /^file:\/tmp\/pk\/khepri-video-core-\d+\.\d+\.\d+\.tgz$/);
   } finally {
     delete process.env.KHEPRI_PACKAGES;
   }

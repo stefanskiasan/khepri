@@ -18,4 +18,4 @@ npm run check    # layout lint
 
 Rules: everything derives from the current frame; no network (import
 assets locally); embed fonts; no `Date.now()`/`Math.random()` for animation
-(`random(seed)` from @khepri/core instead).
+(`random(seed)` from @khepri-video/core instead).

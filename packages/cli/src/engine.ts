@@ -79,7 +79,7 @@ export async function ensureEngine(log: (m: string) => void = (m) => console.err
   }
   const sums = checksums();
   const expected = sums?.[target];
-  if (!expected) throw new Error(`this @khepri/cli build carries no engine checksum for ${target}; set KHEPRI_ENGINE`);
+  if (!expected) throw new Error(`this @khepri-video/cli build carries no engine checksum for ${target}; set KHEPRI_ENGINE`);
 
   const url = `https://github.com/${REPO}/releases/download/v${VERSION}/khepri-engine-${target}.gz`;
   log(`𓆣 downloading the Khepri engine ${VERSION} (${target}) …`);

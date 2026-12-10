@@ -1,4 +1,4 @@
-//! Checks khepri-time against the corpus shared with `@khepri/core`.
+//! Checks khepri-time against the corpus shared with `@khepri-video/core`.
 
 use khepri_time::{FrameRate, Rational};
 

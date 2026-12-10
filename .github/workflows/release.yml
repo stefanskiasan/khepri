@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag `vX.Y.Z` (matching packages/cli/package.json) to publish:
 # prebuilt engines for macOS/Linux, SHA-256 sums, and installable tarballs of
-# every @khepri/* package on a GitHub release. The CLI tarball embeds the
+# every @khepri-video/* package on a GitHub release. The CLI tarball embeds the
 # engine checksums, so `khepri` only runs an engine whose hash it knows.
 
 on:
@@ -85,9 +85,16 @@ jobs:
       - name: Pack
         run: |
           node scripts/pack.ts --out release --mode github --checksums engine-checksums.json
-          cp release/khepri-cli-${GITHUB_REF_NAME#v}.tgz release/khepri-cli.tgz
+          cp release/khepri-video-cli-${GITHUB_REF_NAME#v}.tgz release/khepri-cli.tgz
           cp engines/*.gz engine-checksums.json release/
           (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - name: Pack for npm (published from this artifact, so the CLI carries these engine checksums)
+        run: node scripts/pack.ts --out npm --mode npm --checksums engine-checksums.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: npm/
+          if-no-files-found: error
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -56,7 +56,7 @@ const isInline = (ref: string) => /^(data:|blob:|#|javascript:)/i.test(ref) || r
 /**
  * Bundles an HTML composition: module scripts are built with esbuild, local
  * assets are copied (never from outside the HTML's folder), remote URLs are
- * reported (rendering is offline), and the @khepri/html runtime is injected.
+ * reported (rendering is offline), and the @khepri-video/html runtime is injected.
  */
 async function bundleHtml(entry: string, outDir: string, player = false): Promise<void> {
   const baseDir = dirname(entry);
@@ -102,7 +102,7 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
   });
   for (const m of html.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) copyAsset(m[2]!, baseDir, 'url() in the HTML');
 
-  const runtime = fileURLToPath(import.meta.resolve('@khepri/html/runtime'));
+  const runtime = fileURLToPath(import.meta.resolve('@khepri-video/html/runtime'));
   for (const { abs, out } of [...scripts, { abs: runtime, out: join(outDir, '__khepri', 'html-runtime.js') }]) {
     const result = await build({
       entryPoints: [abs],

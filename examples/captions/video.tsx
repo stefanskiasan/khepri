@@ -3,9 +3,9 @@
  *   npx khepri render examples/captions/video.tsx -o captions.mp4 --size all
  */
 
-import { defineComposition, iris, paginate, parseSubtitles, slide, wipe } from '@khepri/core';
-import { loadInter } from '@khepri/fonts';
-import { AbsoluteFill, Captions, mountReact, TransitionSeries, useTime } from '@khepri/react';
+import { defineComposition, iris, paginate, parseSubtitles, slide, wipe } from '@khepri-video/core';
+import { loadInter } from '@khepri-video/fonts';
+import { AbsoluteFill, Captions, mountReact, TransitionSeries, useTime } from '@khepri-video/react';
 import srt from './subtitles.srt';
 
 const captions = paginate(parseSubtitles(srt), { maxChars: 24 });

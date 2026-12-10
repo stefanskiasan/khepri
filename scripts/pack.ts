@@ -1,5 +1,5 @@
 /**
- * Builds publishable tarballs of every @khepri/* package.
+ * Builds publishable tarballs of every @khepri-video/* package.
  *
  *   node scripts/pack.ts --out dist-packages --mode local|github|npm [--checksums engine-checksums.json]
  *
@@ -19,7 +19,7 @@ import { build } from 'esbuild';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const REPO = 'stefanskiasan/khepri';
-const PACKAGES = ['core', 'vanilla', 'react', 'html', 'fonts', 'player', 'cli'];
+const PACKAGES = ['core', 'vanilla', 'react', 'html', 'fonts', 'player', 'cli', 'create-khepri'];
 
 const { values } = parseArgs({
   options: { out: { type: 'string', default: 'dist-packages' }, mode: { type: 'string', default: 'local' }, checksums: { type: 'string' } },
@@ -34,7 +34,7 @@ const read = (p: string) => JSON.parse(readFileSync(p, 'utf8')) as Pkg;
 const version = read(join(ROOT, 'packages/cli/package.json')).version;
 
 function spec(name: string): string {
-  const file = `khepri-${name.replace('@khepri/', '')}-${version}.tgz`;
+  const file = `khepri-video-${name.replace('@khepri-video/', '')}-${version}.tgz`;
   if (mode === 'local') return `file:${join(out, file)}`;
   if (mode === 'github') return `https://github.com/${REPO}/releases/download/v${version}/${file}`;
   return version;
@@ -76,7 +76,7 @@ for (const dir of PACKAGES) {
     }
     for (const f of ['LICENSE', 'NOTICE']) cpSync(join(ROOT, f), join(stage, f));
     if (dir !== 'cli' && pkg.files) pkg.files = [...pkg.files, 'NOTICE'];
-    for (const [dep] of Object.entries(pkg.dependencies ?? {})) if (dep.startsWith('@khepri/')) pkg.dependencies![dep] = spec(dep);
+    for (const [dep] of Object.entries(pkg.dependencies ?? {})) if (dep.startsWith('@khepri-video/')) pkg.dependencies![dep] = spec(dep);
     delete pkg.scripts;
     delete pkg.devDependencies;
     Object.assign(pkg, {
@@ -87,7 +87,7 @@ for (const dir of PACKAGES) {
     writeFileSync(join(stage, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
     writeFileSync(
       join(stage, 'README.md'),
-      `# ${pkg.name}\n\n${String(pkg.description ?? '')}\n\nPart of [Khepri](https://github.com/${REPO}) — deterministic, secure-by-default programmatic video.\n\n\`\`\`sh\nnpx -y --package=https://github.com/${REPO}/releases/latest/download/khepri-cli.tgz khepri init my-video\n\`\`\`\n`,
+      `# ${pkg.name}\n\n${String(pkg.description ?? '')}\n\nPart of [Khepri](https://github.com/${REPO}) — deterministic, secure-by-default programmatic video.\n\n\`\`\`sh\nnpm create khepri@latest my-video\n\`\`\`\n`,
     );
     const file = execFileSync('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', out], { cwd: stage }).toString().trim().split('\n').pop();
     console.log(`✓ ${pkg.name} → ${join(out, file!)}`);

@@ -14,5 +14,5 @@ Requirements: Node ≥ 22.18 and FFmpeg. The engine and the headless browser
 download and verify themselves on first use (macOS and Linux; Windows via WSL 2).
 
 Then just ask: *"Make a 15-second vertical promo video for my app with the
-title 'Ship faster'."* — Claude creates the project (`npx khepri init`), writes
+title 'Ship faster'."* — Claude creates the project (`npm create khepri`), writes
 the composition, looks at key frames, fixes layout issues and renders it.

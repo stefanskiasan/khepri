@@ -1,5 +1,5 @@
 // Asset imports resolve to URLs inside the bundle (esbuild `file` loader,
-// configured by @khepri/cli).
+// configured by @khepri-video/cli).
 declare module '*.woff2' {
   const url: string;
   export default url;

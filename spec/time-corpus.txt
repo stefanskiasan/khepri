@@ -1,4 +1,4 @@
-# Shared time corpus: Rust (khepri-time) and TypeScript (@khepri/core) must agree.
+# Shared time corpus: Rust (khepri-time) and TypeScript (@khepri-video/core) must agree.
 # Columns: fps_num fps_den frame sub_num sub_den -> t_num t_den
 # t = (frame + sub) * fps_den / fps_num, reduced. frame_at(t) must equal frame.
 30 1 0 0 1 0 1

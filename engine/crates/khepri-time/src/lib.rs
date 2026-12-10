@@ -2,7 +2,7 @@
 //!
 //! Every timestamp is a reduced fraction of seconds. This avoids floating
 //! point drift (e.g. 29.97 fps = 30000/1001) and makes sub-frame sampling
-//! (motion blur) exact. The TypeScript SDK (`@khepri/core`) implements the
+//! (motion blur) exact. The TypeScript SDK (`@khepri-video/core`) implements the
 //! same semantics; both are checked against the shared corpus in
 //! `spec/time-corpus.txt`.
 

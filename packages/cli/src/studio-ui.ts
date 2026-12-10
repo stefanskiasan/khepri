@@ -4,8 +4,8 @@
  * player's iframe on the separate preview origin).
  */
 
-import '@khepri/player';
-import type { KhepriPlayer } from '@khepri/player';
+import '@khepri-video/player';
+import type { KhepriPlayer } from '@khepri-video/player';
 
 const { preview, events, entry } = document.body.dataset as { preview: string; events: string; entry: string };
 

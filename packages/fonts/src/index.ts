@@ -1,12 +1,12 @@
 /// <reference path="./assets.d.ts" />
 /**
- * @khepri/fonts — fonts embedded in the bundle, so text renders identically
+ * @khepri-video/fonts — fonts embedded in the bundle, so text renders identically
  * on every machine (system fonts differ between macOS, Linux and Windows).
  *
  * Bundled: Inter 4.1 (variable, 100–900, roman + italic), SIL OFL 1.1.
  */
 
-import { withHold } from '@khepri/core';
+import { withHold } from '@khepri-video/core';
 import interRoman from './inter/InterVariable.woff2';
 import interItalic from './inter/InterVariable-Italic.woff2';
 

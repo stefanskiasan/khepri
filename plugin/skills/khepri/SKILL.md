@@ -1,6 +1,6 @@
 ---
 name: khepri
-description: Make videos with code using Khepri (deterministic programmatic video; React, HTML or plain TypeScript, rendered to MP4/MOV/WebM/GIF by a Rust engine). Use whenever the user wants to create, edit, animate, preview or render a video, motion graphic, intro, lower third, social clip (TikTok/Reels/Shorts), animated captions or a data-driven/templated video, or when the project contains Khepri compositions (imports from @khepri/*, `data-khepri` HTML, khepri.config). Covers project setup, the authoring APIs, the look → check → fix loop, and rendering.
+description: Make videos with code using Khepri (deterministic programmatic video; React, HTML or plain TypeScript, rendered to MP4/MOV/WebM/GIF by a Rust engine). Use whenever the user wants to create, edit, animate, preview or render a video, motion graphic, intro, lower third, social clip (TikTok/Reels/Shorts), animated captions or a data-driven/templated video, or when the project contains Khepri compositions (imports from @khepri-video/*, `data-khepri` HTML, khepri.config). Covers project setup, the authoring APIs, the look → check → fix loop, and rendering.
 ---
 
 # Khepri — videos as code
@@ -12,15 +12,15 @@ it. The same input always produces the same pixels. You write a
 ## 1. Setup (only if there is no Khepri project yet)
 
 ```sh
-KHEPRI=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz
-npx -y --package=$KHEPRI khepri init my-video                      # React template (default)
-npx -y --package=$KHEPRI khepri init my-video --template html      # plain HTML + CSS
-npx -y --package=$KHEPRI khepri init my-video --template vanilla   # canvas / DOM in TypeScript
+npm create khepri@latest my-video                        # React template (default)
+npm create khepri@latest my-video -- --template html     # plain HTML + CSS
+npm create khepri@latest my-video -- --template vanilla  # canvas / DOM in TypeScript
 ```
 
 Inside a project, `npx khepri …` and `npm run …` use the project's own CLI.
 **Never run a bare `npx khepri` outside a Khepri project** — the unscoped npm
-name `khepri` belongs to an unrelated package.
+name `khepri` belongs to an unrelated package. Outside a project use
+`npx @khepri-video/cli …`.
 
 The template already contains `.mcp.json` (the `khepri` MCP server),
 `AGENTS.md` and this skill. FFmpeg must be on the system
@@ -53,7 +53,7 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
 - **No real time, no real randomness.** Don't use `Date.now()`,
   `setInterval` loops or `requestAnimationFrame` for animation. The engine
   virtualises them, but code that derives from the frame is clearer.
-  For randomness use `random('seed-' + i)` from `@khepri/core` (stable).
+  For randomness use `random('seed-' + i)` from `@khepri-video/core` (stable).
 - **CSS animations and transitions are fine** — they follow film time
   automatically. GSAP timelines work in HTML compositions.
 - **No network.** Rendering is offline and sandboxed: `fetch('https://…')`,
@@ -61,7 +61,7 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
   project and `import` them (`import logo from './logo.png'`), or reference
   them relatively from HTML.
 - **Embed fonts.** System fonts differ between machines. Use
-  `loadInter()` from `@khepri/fonts`, or `loadFont({ family, src })` with an
+  `loadInter()` from `@khepri-video/fonts`, or `loadFont({ family, src })` with an
   imported `.woff2`.
 - **Async loading** (data, images, fonts) belongs in `setup`, or wrap it
   with `withHold('label', promise)` so the engine waits for it.
@@ -75,9 +75,9 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
 
 ```tsx
 import { z } from 'zod';
-import { defineComposition, interpolate, spring, Easing } from '@khepri/core';
-import { loadInter } from '@khepri/fonts';
-import { AbsoluteFill, Sequence, mountReact, useProps, useTime } from '@khepri/react';
+import { defineComposition, interpolate, spring, Easing } from '@khepri-video/core';
+import { loadInter } from '@khepri-video/fonts';
+import { AbsoluteFill, Sequence, mountReact, useProps, useTime } from '@khepri-video/react';
 
 const composition = defineComposition({
   id: 'my-video',                                  // lowercase-dashed

@@ -1,5 +1,5 @@
 {
-  "name": "@khepri/example-html-gsap",
+  "name": "@khepri-video/example-html-gsap",
   "private": true,
   "type": "module",
   "dependencies": {

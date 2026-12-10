@@ -1,5 +1,5 @@
 /**
- * @khepri/react — write compositions as React components.
+ * @khepri-video/react — write compositions as React components.
  *
  * Each frame is rendered synchronously (flushSync) with the frame in context,
  * so components are pure functions of `useCurrentFrame()`. Use hooks freely,
@@ -29,8 +29,8 @@ import {
   type Presentation,
   type StandardSchemaV1,
   type TransitionStyle,
-} from '@khepri/core';
-import { createVideo, mount, type Env, type VideoHandle } from '@khepri/vanilla';
+} from '@khepri-video/core';
+import { createVideo, mount, type Env, type VideoHandle } from '@khepri-video/vanilla';
 
 interface Timeline {
   /** Absolute frame being rendered. */

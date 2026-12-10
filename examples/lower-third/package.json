@@ -1,11 +1,11 @@
 {
-  "name": "@khepri/example-lower-third",
+  "name": "@khepri-video/example-lower-third",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@khepri/core": "0.1.0",
-    "@khepri/fonts": "0.1.0",
-    "@khepri/vanilla": "0.1.0",
+    "@khepri-video/core": "0.2.0",
+    "@khepri-video/fonts": "0.2.0",
+    "@khepri-video/vanilla": "0.2.0",
     "zod": "4.6.7"
   },
   "scripts": {

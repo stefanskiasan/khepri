@@ -1,5 +1,5 @@
 /**
- * @khepri/vanilla — the framework-free adapter. You get a root element and a
+ * @khepri-video/vanilla — the framework-free adapter. You get a root element and a
  * `render(frame)` callback; draw with DOM, SVG, Canvas or WebGL.
  *
  * Contract: `render` must be a pure function of its context. Do not read
@@ -20,7 +20,7 @@ import {
   type Composition,
   type KhepriPage,
   type StandardSchemaV1,
-} from '@khepri/core';
+} from '@khepri-video/core';
 
 export interface Env<Props> {
   /** Element sized to the composition; draw into it. */

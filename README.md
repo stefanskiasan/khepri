@@ -16,7 +16,7 @@ through a small, auditable **Rust engine** — and AI agents can drive it.
 Requirements: Node ≥ 22.18 and FFmpeg (`brew install ffmpeg` / `apt install ffmpeg`).
 
 ```sh
-npx -y --package=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz khepri init my-video
+npm create khepri@latest my-video
 cd my-video
 npm run studio     # live preview: scrub, edit props, hot reload
 npm run render     # → out/video.mp4
@@ -26,9 +26,10 @@ The engine and a pinned headless browser download on first use and are
 verified by SHA-256 before they run. Templates: `--template react` (default),
 `html`, `vanilla`.
 
-> Khepri is not on npm yet. The unscoped npm package `khepri` is an
-> **unrelated** project — always use the command above (or, inside a project,
-> `npm run …` / `npx khepri …`, which use the project's own CLI).
+> Packages live under [`@khepri-video`](https://www.npmjs.com/org/khepri-video)
+> on npm. The unscoped npm package `khepri` is an **unrelated** project: outside
+> a project use `npx @khepri-video/cli …`; inside a project, `npm run …` and
+> `npx khepri …` use the project's own CLI.
 
 ## Make videos with Claude Code (or any MCP client)
 
@@ -75,8 +76,8 @@ npm run khepri -- render examples/react/video.tsx -o fast.mp4 --chunks 4 --cache
 
 ```ts
 import { z } from 'zod';
-import { defineComposition, spring } from '@khepri/core';
-import { mount } from '@khepri/vanilla';
+import { defineComposition, spring } from '@khepri-video/core';
+import { mount } from '@khepri-video/vanilla';
 
 const hello = defineComposition({
   id: 'hello',
@@ -123,13 +124,13 @@ engine/            Rust workspace (khepri-engine): CDP, capture, encode, audio, 
   crates/khepri-audio    offline mix, fades, two-pass loudness (EBU R128)
   crates/khepri-render   serve-via-CDP-Fetch (network denied), seek, capture, encode
   crates/khepri-cli      the `khepri` binary
-packages/core      @khepri/core — compositions, schemas, exact time, animation
-packages/vanilla   @khepri/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
-packages/react     @khepri/react — React adapter (Sequence, Video, Audio, Img, hooks)
-packages/html      @khepri/html — plain HTML + GSAP/CSS animations, <video>, <audio>
-packages/player    @khepri/player — <khepri-player> web component (same clock as the engine)
-packages/fonts     @khepri/fonts — embedded fonts (Inter 4.1, OFL)
-packages/cli       @khepri/cli — bundles with esbuild, drives the engine, khepri studio
+packages/core      @khepri-video/core — compositions, schemas, exact time, animation
+packages/vanilla   @khepri-video/vanilla — framework-free adapter (DOM/SVG/Canvas/WebGL)
+packages/react     @khepri-video/react — React adapter (Sequence, Video, Audio, Img, hooks)
+packages/html      @khepri-video/html — plain HTML + GSAP/CSS animations, <video>, <audio>
+packages/player    @khepri-video/player — <khepri-player> web component (same clock as the engine)
+packages/fonts     @khepri-video/fonts — embedded fonts (Inter 4.1, OFL)
+packages/cli       @khepri-video/cli — bundles with esbuild, drives the engine, khepri studio
 runtime/           clock.js + bridge.js shared by engine, player and studio
 examples/hello     the scarab rolls the sun across the sky (vanilla)
 examples/react     sequences, frame-exact video with sound, music (React)

@@ -6,9 +6,9 @@
  */
 
 import { z } from 'zod';
-import { defineComposition, Easing, interpolate, random, spring } from '@khepri/core';
-import { mount } from '@khepri/vanilla';
-import { loadInter } from '@khepri/fonts';
+import { defineComposition, Easing, interpolate, random, spring } from '@khepri-video/core';
+import { mount } from '@khepri-video/vanilla';
+import { loadInter } from '@khepri-video/fonts';
 
 const composition = defineComposition({
   id: 'hello-khepri',

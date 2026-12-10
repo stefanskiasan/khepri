@@ -27,10 +27,10 @@ const THIRD_PARTY = {
   '@types/react-dom': '19.3.0',
 } as const;
 
-/** Where @khepri/* packages come from: local tarballs, GitHub releases, or npm. */
+/** Where @khepri-video/* packages come from: local tarballs, GitHub releases, or npm. */
 export function packageSpec(name: string): string {
-  const short = name.replace(/^@khepri\//, '');
-  const file = `khepri-${short}-${VERSION}.tgz`;
+  const short = name.replace(/^@khepri-video\//, '');
+  const file = `khepri-video-${short}-${VERSION}.tgz`;
   if (process.env.KHEPRI_PACKAGES) return `file:${resolve(process.env.KHEPRI_PACKAGES, file)}`;
   const dist = join(HERE, 'distribution.json');
   const source = existsSync(dist) ? (JSON.parse(readFileSync(dist, 'utf8')) as { packages?: string }).packages : undefined;
@@ -43,14 +43,14 @@ function packageJson(name: string, template: Template): string {
   const khepri = (names: string[]) => Object.fromEntries(names.map((n) => [n, packageSpec(n)]));
   const pick = (names: (keyof typeof THIRD_PARTY)[]) => Object.fromEntries(names.map((n) => [n, THIRD_PARTY[n]]));
   const deps: Record<Template, Record<string, string>> = {
-    react: { ...khepri(['@khepri/core', '@khepri/fonts', '@khepri/react']), ...pick(['react', 'react-dom', 'zod']) },
-    vanilla: { ...khepri(['@khepri/core', '@khepri/fonts', '@khepri/vanilla']), ...pick(['zod']) },
+    react: { ...khepri(['@khepri-video/core', '@khepri-video/fonts', '@khepri-video/react']), ...pick(['react', 'react-dom', 'zod']) },
+    vanilla: { ...khepri(['@khepri-video/core', '@khepri-video/fonts', '@khepri-video/vanilla']), ...pick(['zod']) },
     html: {},
   };
   const dev: Record<Template, Record<string, string>> = {
-    react: { ...khepri(['@khepri/cli']), ...pick(['typescript', '@types/react', '@types/react-dom']) },
-    vanilla: { ...khepri(['@khepri/cli']), ...pick(['typescript']) },
-    html: khepri(['@khepri/cli']),
+    react: { ...khepri(['@khepri-video/cli']), ...pick(['typescript', '@types/react', '@types/react-dom']) },
+    vanilla: { ...khepri(['@khepri-video/cli']), ...pick(['typescript']) },
+    html: khepri(['@khepri-video/cli']),
   };
   const pkg = {
     name,

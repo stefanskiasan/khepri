@@ -4,9 +4,9 @@
  */
 
 import { z } from 'zod';
-import { defineComposition, Easing, interpolate, spring } from '@khepri/core';
-import { loadInter } from '@khepri/fonts';
-import { mount } from '@khepri/vanilla';
+import { defineComposition, Easing, interpolate, spring } from '@khepri-video/core';
+import { loadInter } from '@khepri-video/fonts';
+import { mount } from '@khepri-video/vanilla';
 
 const composition = defineComposition({
   id: '{{ID}}',

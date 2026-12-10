@@ -1,5 +1,5 @@
 /**
- * @khepri/html runtime — turns a plain HTML document into a composition.
+ * @khepri-video/html runtime — turns a plain HTML document into a composition.
  * Injected automatically by `khepri render page.html`.
  *
  *   <div data-khepri="intro" data-fps="30" data-duration="5s" data-size="16:9">
@@ -15,8 +15,8 @@
  * animations and Web Animations follow film time via the engine's clock.
  */
 
-import { audio, defineComposition, FrameRate, type AspectPreset, type StandardSchemaV1 } from '@khepri/core';
-import { createVideo, mount, type VideoHandle } from '@khepri/vanilla';
+import { audio, defineComposition, FrameRate, type AspectPreset, type StandardSchemaV1 } from '@khepri-video/core';
+import { createVideo, mount, type VideoHandle } from '@khepri-video/vanilla';
 
 interface GsapLike {
   ticker: { lagSmoothing(threshold: number): void; sleep(): void };

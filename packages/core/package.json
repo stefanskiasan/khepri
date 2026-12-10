@@ -1,6 +1,6 @@
 {
-  "name": "@khepri/core",
-  "version": "0.1.0",
+  "name": "@khepri-video/core",
+  "version": "0.2.0",
   "description": "Exact time, compositions and schemas for Khepri — deterministic, secure-by-default programmatic video",
   "license": "Apache-2.0",
   "type": "module",

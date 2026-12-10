@@ -6,9 +6,9 @@
  */
 
 import { z } from 'zod';
-import { defineComposition, Easing, interpolate, random, spring } from '@khepri/core';
-import { loadInter } from '@khepri/fonts';
-import { AbsoluteFill, Sequence, mountReact, useCurrentFrame, useProps, useTime, useVideoConfig } from '@khepri/react';
+import { defineComposition, Easing, interpolate, random, spring } from '@khepri-video/core';
+import { loadInter } from '@khepri-video/fonts';
+import { AbsoluteFill, Sequence, mountReact, useCurrentFrame, useProps, useTime, useVideoConfig } from '@khepri-video/react';
 
 const schema = z.object({
   title: z.string().min(1).max(40),

@@ -5,9 +5,9 @@
  */
 
 import { z } from 'zod';
-import { defineComposition, interpolate, spring, Easing } from '@khepri/core';
-import { loadInter } from '@khepri/fonts';
-import { AbsoluteFill, Audio, Sequence, Video, mountReact, useCurrentFrame, useProps, useTime, useVideoConfig } from '@khepri/react';
+import { defineComposition, interpolate, spring, Easing } from '@khepri-video/core';
+import { loadInter } from '@khepri-video/fonts';
+import { AbsoluteFill, Audio, Sequence, Video, mountReact, useCurrentFrame, useProps, useTime, useVideoConfig } from '@khepri-video/react';
 import clip from './assets/clip.mp4';
 import music from './assets/music.m4a';
 

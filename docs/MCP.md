@@ -21,9 +21,7 @@ the unrelated `khepri` package from npm):
 **Everywhere in Claude Code:** `/plugin marketplace add stefanskiasan/khepri`,
 then `/plugin install khepri@khepri` (skill + MCP server).
 
-**Other MCP clients:** run
-`npx -y --package=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz khepri mcp`
-in the project folder.
+**Other MCP clients:** run `npx -y @khepri-video/cli mcp` in the project folder.
 
 **Inside this repository:** `"command": "node", "args": ["packages/cli/src/main.ts", "mcp"]`.
 

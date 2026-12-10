@@ -35,7 +35,7 @@ Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programma
 > **Entscheidung (09.12.2026): TypeScript-SDK plus Rust-Engine.**
 > Alles, was im Browser läuft oder womit Nutzer Videos schreiben (Kern-API, Adapter, Laufzeit, Player, Studio-Oberfläche), ist **TypeScript** und wird über npm verteilt.
 > Alles, was außerhalb des Browsers passiert, also CDP-Steuerung, Aufnahme, Kodierung, Audio, Medien, Sandbox, Netzwerk-Sperre, Asset-Server und Cloud-Abschnitte, steckt in der **Rust-Engine `khepri-engine`**.
-> Sie wird als signierte Binärdatei pro Plattform über npm ausgeliefert (Muster wie bei esbuild und Biome: `@khepri/cli` plus `@khepri/engine-<os>-<arch>`).
+> Sie wird als signierte Binärdatei pro Plattform über npm ausgeliefert (Muster wie bei esbuild und Biome: `@khepri-video/cli` plus `@khepri-video/engine-<os>-<arch>`).
 > Gründe: Speichersicherheit beim Medien-Parsing, Selbst-Sandboxing (seccomp/Landlock), eine prüfbare Binärdatei statt Hunderter npm-Pakete, Shared Memory ohne Kopie, direkte Anbindung an Takumi, wgpu und Vello.
 
 **Rust-Crates (Workspace `engine/`):**
@@ -54,7 +54,7 @@ Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programma
 ### 3.0 BrowserOS und externe Browser
 
 - **BrowserOS** (Chromium-Fork, AGPL-3.0) wird nur **über offene Schnittstellen** angesprochen (CDP und MCP). Wir liefern es nicht mit und übernehmen keinen Code, damit Khepri Apache 2.0 bleibt.
-- **Agent steuert Khepri:** Der MCP-Server von `@khepri/agent` und WebMCP im Studio funktionieren mit jedem MCP-Client, also BrowserOS, Claude Code, Cursor und so weiter.
+- **Agent steuert Khepri:** Der MCP-Server von `@khepri-video/agent` und WebMCP im Studio funktionieren mit jedem MCP-Client, also BrowserOS, Claude Code, Cursor und so weiter.
 - **`khepri capture --browser <cdp-url>`:** Website-zu-Video über einen vorhandenen Browser (BrowserOS, Chrome, Edge), zum Beispiel für Demos eingeloggter Web-Apps.
   - Der Modus führt **niemals Vorlagen-Code** aus.
   - Er zeigt eine deutliche Warnung bei Profilen mit Logins.
@@ -63,20 +63,20 @@ Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programma
 
 ```
 ┌──────────────────────────── Autoren-Schicht ─────────────────────────────┐
-│  @khepri/react     @khepri/html (data-* + GSAP/CSS/WAAPI)   @khepri/vanilla │
-│  @khepri/lottie    @khepri/rive    @khepri/three    @khepri/canvas          │
+│  @khepri-video/react     @khepri-video/html (data-* + GSAP/CSS/WAAPI)   @khepri-video/vanilla │
+│  @khepri-video/lottie    @khepri-video/rive    @khepri-video/three    @khepri-video/canvas          │
 └───────────────────────────────┬──────────────────────────────────────────┘
                                 │  Adapter-Vertrag: prepare() · seek(t) · ready()
 ┌───────────────────────────────▼──────────────────────────────────────────┐
-│  @khepri/core: Timeline-Modell, rationale Zeit, Sequenzen, Schema,       │
+│  @khepri-video/core: Timeline-Modell, rationale Zeit, Sequenzen, Schema,       │
 │               hold()/release(), Zufall pro Aufrufstelle, spring/interpolate│
 ├──────────────────────────────────────────────────────────────────────────┤
-│  @khepri/runtime (im Browser): virtuelle Uhr für alle Frames UND Worker, │
+│  @khepri-video/runtime (im Browser): virtuelle Uhr für alle Frames UND Worker, │
 │               Determinismus-Wächter, Media-Decoder (WebCodecs)            │
 └───────────────────────────────┬──────────────────────────────────────────┘
                                 │  Frame-Vertrag: frame(t) → RGBA-Puffer
 ┌───────────────────────────────▼──────────────────────────────────────────┐
-│  @khepri/renderer   Capture-Backends (austauschbar):                     │
+│  @khepri-video/renderer   Capture-Backends (austauschbar):                     │
 │    1. chrome-shell + beginFrame (Linux, „Gold“)                          │
 │    2. Chrome-Screenshot + virtuelle Uhr (macOS/Windows)                  │
 │    3. Canvas/WebGPU → VideoFrame (ohne Kopie, keine Screenshots)         │
@@ -84,20 +84,20 @@ Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programma
 │  Encoder: Mediabunny/WebCodecs · System/LGPL-FFmpeg · NVENC/VideoToolbox │
 │  Audio: eigener Offline-Graph → PCM → Lautheit nach EBU R128             │
 ├──────────────────────────────────────────────────────────────────────────┤
-│  @khepri/sandbox   Netzwerk-Sperre, Asset-Manifest, CSP, Prozess-        │
+│  @khepri-video/sandbox   Netzwerk-Sperre, Asset-Manifest, CSP, Prozess-        │
 │                    isolierung, optional gVisor/Firecracker               │
 ├──────────────────────────────────────────────────────────────────────────┤
-│  @khepri/cloud     Inhaltsadressierte Pläne, Abschnitte mit geschlossener│
+│  @khepri-video/cloud     Inhaltsadressierte Pläne, Abschnitte mit geschlossener│
 │                    GOP, Zusammenfügen per Copy, inkrementeller Cache,    │
 │                    Treiber für Lokal / K8s / Lambda / Cloud Run          │
 ├──────────────────────────────────────────────────────────────────────────┤
-│  @khepri/studio    Vorschau auf separatem Origin, Token, nur 127.0.0.1   │
-│  @khepri/player    Web Component + React-Wrapper                         │
-│  @khepri/agent     MCP-Server, Skills, `khepri check`, Timeline-JSON/OTIO│
+│  @khepri-video/studio    Vorschau auf separatem Origin, Token, nur 127.0.0.1   │
+│  @khepri-video/player    Web Component + React-Wrapper                         │
+│  @khepri-video/agent     MCP-Server, Skills, `khepri check`, Timeline-JSON/OTIO│
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 3.1 Kern (`@khepri/core`)
+### 3.1 Kern (`@khepri-video/core`)
 
 - **Zeit als rationale Zahl:** Intern werden Bildnummer und fps als Bruch geführt (z. B. 30000/1001 für 29,97). Dadurch gibt es keine Gleitkomma-Drift, und Bruchteile eines Bildes sind exakt möglich, etwa für Bewegungsunschärfe.
 - **Komposition:** `defineComposition({ id, schema, fps, duration, size, render })`.
@@ -162,7 +162,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Cloud | Least-Privilege-IAM pro Render, **private Ausgaben**, keine ACL-Fallbacks, Images selbst aus Quellcode gebaut |
 | Privatsphäre | **Keine Telemetrie** (höchstens Opt-in), keine Lizenzprüfung |
 
-### 3.7 Verteiltes Rendern (`@khepri/cloud`)
+### 3.7 Verteiltes Rendern (`@khepri-video/cloud`)
 
 - **Plan:** inhaltsadressiert. Der Schlüssel ergibt sich aus Code, Props, **Asset-Bytes**, Renderer-Version und Bildbereich.
 - **Abschnitte:**
@@ -195,7 +195,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
-| **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+| **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri-video/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 
 ## 5a. Erkenntnisse aus der Umsetzung
 
@@ -233,7 +233,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Timer aus dem Setup, die beim Start noch laufen | **Fehler** (würden auf Echtzeit weiterlaufen) |
 | Web/Shared/Service Worker | **Fehler** (Unterstützung geplant) |
 | Netzwerk außerhalb des Bundles | Blockiert und gemeldet |
-| Schriften | `@khepri/fonts` (Inter 4.1 eingebettet), `loadFont()` für eigene Schriften |
+| Schriften | `@khepri-video/fonts` (Inter 4.1 eingebettet), `loadFont()` für eigene Schriften |
 | Asynchrone Assets | `hold()`/`withHold()`, bei Timeout Fehler mit Label |
 | Paint-Vorgeschichte | Pro Bild zurückgesetzt (siehe oben) |
 | Bewiesen durch | `khepri verify`: zwei frische Browser, entgegengesetzte Reihenfolge, dazu eine Wiederholung, Pixel-Hash-Vergleich |
@@ -251,7 +251,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 
 ### Studio und Player (M4)
 
-- **`<khepri-player>`** (`@khepri/player`): eine Web Component, die eine Player-Bundle-Komposition im iframe abspielt.
+- **`<khepri-player>`** (`@khepri-video/player`): eine Web Component, die eine Player-Bundle-Komposition im iframe abspielt.
   - Sie skaliert auf die verfügbare Fläche, hat Play/Pause, Scrubbing und Loop.
   - Bilder werden verworfen statt zu verzögern.
   - Der Ton läuft synchron über WebAudio nach Audio-Manifest. Er ist nur eine Vorschau, der Render mischt exakt.
@@ -289,7 +289,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 
 1. ~~Laufzeit~~ → **entschieden:** Rust-Engine plus TypeScript-SDK (Node 22+ für SDK und Tooling).
 2. ~~Chrome-Steuerung~~ → **entschieden:** eigener schlanker CDP-Client in Rust (`khepri-cdp`).
-3. **npm-Scope:** `@khepri/*` ist frei (das Paket `khepri` ohne Scope ist vergeben). Org reservieren und GitHub-Org klären.
+3. **npm-Scope:** `@khepri-video/*` ist frei (das Paket `khepri` ohne Scope ist vergeben). Org reservieren und GitHub-Org klären.
 4. **Bundler für React- und TS-Kompositionen:** esbuild (minimal) oder Vite (Studio mit HMR). *Empfehlung: esbuild im Renderer, Vite im Studio.*
 
 ## 7. Quellen (Auswahl)

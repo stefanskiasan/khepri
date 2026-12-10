@@ -1,6 +1,6 @@
 {
-  "name": "@khepri/cli",
-  "version": "0.1.0",
+  "name": "@khepri-video/cli",
+  "version": "0.2.0",
   "description": "The khepri command line (bundles compositions and drives the Rust engine)",
   "license": "Apache-2.0",
   "type": "module",
@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "esbuild": "0.28.2",
-    "@khepri/html": "0.1.0",
-    "@khepri/player": "0.1.0"
+    "@khepri-video/html": "0.2.0",
+    "@khepri-video/player": "0.2.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

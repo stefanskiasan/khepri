@@ -2,9 +2,9 @@
 
 ```ts
 import { z } from 'zod';
-import { defineComposition, interpolate, spring, random, Easing } from '@khepri/core';
-import { mount, createVideo } from '@khepri/vanilla';
-import { loadInter } from '@khepri/fonts';
+import { defineComposition, interpolate, spring, random, Easing } from '@khepri-video/core';
+import { mount, createVideo } from '@khepri-video/vanilla';
+import { loadInter } from '@khepri-video/fonts';
 
 const composition = defineComposition({ id: 'bars', schema: z.object({}), defaultProps: {}, fps: 60, durationInFrames: 240, size: '1:1' });
 
@@ -29,7 +29,7 @@ It may be async (it is awaited before the frame is captured).
 
 ```ts
 import clip from './clip.mp4';
-import { audio } from '@khepri/core';
+import { audio } from '@khepri-video/core';
 const video = createVideo(root, { src: clip, start: 1, trimStart: 0, withAudio: true, volume: 0.8, fit: 'cover' });
 // in render(): await video.seek(seconds);
 audio({ src: music, start: 0, volume: 0.7, fadeIn: 1, fadeOut: 2 });   // declare once (in setup) or every frame
