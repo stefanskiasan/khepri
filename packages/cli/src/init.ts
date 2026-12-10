@@ -196,7 +196,11 @@ export async function init(args: string[]): Promise<number> {
     console.error('  installing dependencies (npm install, scripts disabled) …');
     // npm is a .cmd script on Windows, which Node only runs through a shell (fixed arguments, nothing user-supplied).
     const win = process.platform === 'win32';
-    const r = spawnSync(win ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: target, stdio: 'inherit', shell: win });
+    const args = ['install', '--no-audit', '--no-fund', '--loglevel=error'];
+    // Windows: one fixed command string (Node deprecates passing args with shell: true).
+    const r = win
+      ? spawnSync(`npm.cmd ${args.join(' ')}`, { cwd: target, stdio: 'inherit', shell: true })
+      : spawnSync('npm', args, { cwd: target, stdio: 'inherit' });
     if (r.status !== 0) {
       console.error('  npm install failed — run it yourself in the project folder.');
       return 1;

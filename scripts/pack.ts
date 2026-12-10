@@ -10,7 +10,7 @@
  *   GitHub release assets (github) or plain versions (npm).
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -91,7 +91,12 @@ for (const dir of PACKAGES) {
     );
     // npm is a .cmd script on Windows, which Node only runs through a shell (so quote the path).
     const win = process.platform === 'win32';
-    const file = execFileSync(win ? 'npm.cmd' : 'npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', win ? `"${out}"` : out], { cwd: stage, shell: win })
+    const packArgs = ['pack', '--silent', '--ignore-scripts', '--pack-destination'];
+    const file = (
+      win
+        ? execSync(`npm.cmd ${packArgs.join(' ')} "${out}"`, { cwd: stage }) // one command string for cmd.exe
+        : execFileSync('npm', [...packArgs, out], { cwd: stage })
+    )
       .toString()
       .trim()
       .split(/\r?\n/)
