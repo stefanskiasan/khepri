@@ -1,0 +1,20 @@
+# AppArmor profile for Khepri's pinned chrome-headless-shell on Ubuntu 23.10+
+# (and other systems with kernel.apparmor_restrict_unprivileged_userns=1).
+#
+# Those systems only let programs with an AppArmor profile create the
+# unprivileged user namespaces that Chrome's sandbox needs. Ubuntu ships the
+# same kind of profile for Google Chrome (/etc/apparmor.d/chrome). This one
+# matches only Khepri's own browser in its cache folder; the restriction stays
+# on for everything else, and Chrome's sandbox stays on.
+#
+#   sudo install -m 644 scripts/apparmor-khepri-chrome /etc/apparmor.d/khepri-chrome
+#   sudo apparmor_parser -r /etc/apparmor.d/khepri-chrome
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile khepri-chrome /**/chrome-headless-shell/*/linux*/chrome-headless-shell-linux*/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  include if exists <local/khepri-chrome>
+}

@@ -148,11 +148,12 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # The runner keeps Ubuntu's restriction on unprivileged user namespaces ON;
       # Khepri's AppArmor profile grants them to the worker only.
-      - name: Load the AppArmor profile (restriction stays on)
+      - name: Load the AppArmor profiles (restriction stays on)
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns
-          sudo apparmor_parser -r -W cloud/apparmor-khepri
-          sudo grep khepri-worker /sys/kernel/security/apparmor/profiles
+          sudo apparmor_parser -r -W cloud/apparmor-khepri          # worker pods
+          sudo apparmor_parser -r -W scripts/apparmor-khepri-chrome # the local browser (info, comparison render)
+          sudo grep -E 'khepri-(worker|chrome)' /sys/kernel/security/apparmor/profiles
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - run: npm ci --ignore-scripts
       - name: Worker image (this commit's engine, pinned FFmpeg)

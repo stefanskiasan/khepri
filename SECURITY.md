@@ -52,6 +52,20 @@ These are guarantees. Breaking one is a security bug:
    against an external browser (e.g. BrowserOS) is explicit and never executes
    composition code there.
 
+## Linux with restricted user namespaces (Ubuntu 23.10+)
+
+Chrome's sandbox needs unprivileged user namespaces. Ubuntu 23.10 and later
+only allow them for programs with an AppArmor profile. Instead of switching
+the restriction off for the whole system, install the profile Khepri ships for
+its own browser (it matches only `chrome-headless-shell` in Khepri's cache):
+
+```sh
+sudo install -m 644 scripts/apparmor-khepri-chrome /etc/apparmor.d/khepri-chrome
+sudo apparmor_parser -r /etc/apparmor.d/khepri-chrome
+```
+
+Kubernetes nodes use `cloud/apparmor-khepri` instead (see cloud/README.md).
+
 ## Supply chain
 
 - No `postinstall`/install scripts in Khepri packages; `ignore-scripts=true`.
