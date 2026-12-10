@@ -74,5 +74,8 @@ cloud/build-image.sh -t khepri-worker:dev && kind load docker-image khepri-worke
 npx --no-install khepri cloud render examples/react/video.tsx --image khepri-worker:dev --chunks 3 --disk 2Gi
 ```
 
-CI runs exactly this on an Ubuntu runner with the user-namespace restriction on
-and compares the result with a local render.
+CI runs this on every commit and compares the result with a local render. It
+also runs the worker image directly with the AppArmor profile and the seccomp
+profile while Ubuntu's user-namespace restriction is on. (kind itself cannot
+enforce AppArmor profiles, because its containerd runs inside a container; on
+real nodes `--apparmor localhost/khepri-worker` applies the profile.)
