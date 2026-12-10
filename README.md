@@ -124,6 +124,7 @@ cargo build --release --manifest-path engine/Cargo.toml
 npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
 npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + video + music
 npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
+npm run khepri -- verify examples/worker/video.ts                   # Web Workers, deterministic
 npm run khepri -- studio examples/react/video.tsx --open
 npm run khepri -- render examples/react/video.tsx -o fast.mp4 --chunks 4 --cache .khepri-cache
 ```
@@ -191,6 +192,7 @@ examples/react     sequences, frame-exact video with sound, music (React)
 examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio
 examples/lower-third transparent, responsive name banner (ProRes/WebM alpha, motion blur)
 examples/captions  TransitionSeries (slide, wipe, iris) + karaoke captions from .srt
+examples/worker    Web Workers: Julia set computed in a worker + OffscreenCanvas animation
 spec/              cross-language conformance corpora
 docs/              architecture (German), README hero (docs/media/hero.tsx)
 site/              documentation website, plain HTML/CSS (`node scripts/site.ts --out _site` adds the gallery)

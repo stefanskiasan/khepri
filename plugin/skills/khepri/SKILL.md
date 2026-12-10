@@ -76,6 +76,13 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
   `audio()` (vanilla) or `<video>` / `<audio>` tags (HTML). Video is decoded
   frame-exactly by the engine; audio is mixed offline and normalised to
   −14 LUFS.
+- **Web Workers** are supported (the engine gives them the same virtual
+  clock): `import url from './sim.worker.ts?worker'`, create them in
+  `setup`, send the frame/time in `render()` and await the reply, and make
+  the worker's answer a function of that time (not of how many messages it
+  saw). `transferControlToOffscreen()` works. Not allowed (loud error):
+  workers created during rendering, nested workers, MessagePorts or
+  BroadcastChannel between page and workers, SharedWorker, Service Worker.
 - Sizes must be even; `durationInFrames` must be a positive integer.
 
 ## 4. Minimal React composition

@@ -4,9 +4,10 @@
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import { findEngine } from './engine.ts';
 
 const INDEX_HTML = `<!doctype html>
@@ -30,6 +31,47 @@ export function engineBinary(): string {
   throw new Error('Khepri engine not found. Run any khepri command once to download it, build it with `cargo build --release`, or set KHEPRI_ENGINE.');
 }
 
+/**
+ * `import url from './sim.worker.ts?worker'` bundles that file as its own
+ * script (IIFE, so it works as a classic or module worker) next to the
+ * importing bundle and yields its URL: `new Worker(url)`. The engine injects
+ * the virtual clock into every dedicated worker; see docs/ARCHITEKTUR.md.
+ */
+export function workerPlugin(outputDir: string): Plugin {
+  return {
+    name: 'khepri-worker',
+    setup(b) {
+      b.onResolve({ filter: /\?worker$/ }, (args) => ({
+        path: resolve(args.resolveDir, args.path.slice(0, -'?worker'.length)),
+        namespace: 'khepri-worker',
+      }));
+      b.onLoad({ filter: /.*/, namespace: 'khepri-worker' }, async (args) => {
+        const result = await build({
+          entryPoints: [args.path],
+          bundle: true,
+          write: false,
+          metafile: true,
+          format: 'iife',
+          platform: 'browser',
+          target: 'chrome130',
+          logLevel: 'silent',
+          legalComments: 'none',
+          plugins: [workerPlugin(outputDir)],
+        });
+        const code = result.outputFiles[0]!.contents;
+        const name = `${basename(args.path).replace(/\.[cm]?[jt]sx?$/i, '')}-${createHash('sha256').update(code).digest('hex').slice(0, 8)}.js`;
+        mkdirSync(join(outputDir, 'workers'), { recursive: true });
+        writeFileSync(join(outputDir, 'workers', name), code);
+        return {
+          contents: `export default new URL(${JSON.stringify(`./workers/${name}`)}, import.meta.url).href;`,
+          loader: 'js',
+          watchFiles: Object.keys(result.metafile.inputs).map((f) => resolve(f)),
+        };
+      });
+    },
+  };
+}
+
 async function bundle(entry: string, outDir: string, player = false): Promise<void> {
   const result = await build({
     entryPoints: [entry],
@@ -45,6 +87,7 @@ async function bundle(entry: string, outDir: string, player = false): Promise<vo
     // Assets become files inside the bundle (served by the engine, offline).
     loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
     assetNames: 'assets/[name]-[hash]',
+    plugins: [workerPlugin(outDir)],
   });
   for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
   writeFileSync(join(outDir, 'index.html'), player ? withPlayerRuntime(INDEX_HTML) : INDEX_HTML);
@@ -117,6 +160,7 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
       jsx: 'automatic',
       loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
       assetNames: 'assets/[name]-[hash]',
+      plugins: [workerPlugin(dirname(out))],
     });
     for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
   }

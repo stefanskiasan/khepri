@@ -88,11 +88,14 @@ jobs:
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - run: engine/target/release/khepri browser install
       - run: npm ci --ignore-scripts
-      - name: Verify determinism (vanilla, React + video, HTML + GSAP)
+      - name: Verify determinism (vanilla, React + video, HTML + GSAP, Web Workers)
         run: |
           npm run khepri -- verify examples/hello/video.ts
           npm run khepri -- verify examples/react/video.tsx
           npm run khepri -- verify examples/html-gsap/index.html
+          npm run khepri -- verify examples/worker/video.ts
+      - name: Web Workers in the browser (clock, network, ordering, refusals)
+        run: cargo test --release --locked --manifest-path engine/Cargo.toml -p khepri-render --test workers
       - name: Render example (4 pages)
         run: npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
       - name: Check output

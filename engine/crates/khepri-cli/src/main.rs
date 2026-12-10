@@ -777,7 +777,8 @@ fn cmd_verify(parser: &mut lexopt::Parser) -> Res {
     }
     eprintln!(
         "hint: render() must depend only on its context (frame/time/props). Look for state that\n      \
-         accumulates across frames, or animations/timers started outside render()."
+         accumulates across frames, or animations/timers started outside render(). Web Workers\n      \
+         follow the same rule: compute from the frame/time you send, not from earlier messages."
     );
     if let Some(dir) = save_diffs {
         eprintln!("frame pairs saved to {}", dir.display());

@@ -19,7 +19,10 @@ These are guarantees. Breaking one is a security bug:
    itself (CDP `Fetch`) and only with files inside the bundle directory
    (canonicalized, symlinks out of the bundle refused). Everything else is
    blocked and reported; DNS and the proxy are black-holed as a second layer,
-   and documents get a `connect-src 'self'` CSP. The engine never fetches
+   and documents get a `connect-src 'self'` CSP. Web Worker scripts,
+   `importScripts()` and worker `fetch()` go through the same interception
+   (covered by `engine/crates/khepri-render/tests/workers.rs`), and JS
+   responses carry the same CSP, which workers apply to themselves. The engine never fetches
    remote URLs, so private/metadata addresses are unreachable. *Planned:* a
    content-addressed (SHA-256) asset manifest per job.
 3. **Local servers bind to loopback only**, require a per-session random token,

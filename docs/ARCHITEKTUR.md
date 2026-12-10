@@ -197,6 +197,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M5: Profi-Funktionen** ✅ (09.12.2026; LUT und HDR-Auslieferung 10.12.2026) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** ✅ (10.12.2026; OTIO und Kubernetes-Treiber 10.12.2026; Lambda bewusst nicht, siehe cloud/README.md) | `khepri cloud render` (Kubernetes), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 | **M8: Windows nativ** ✅ (10.12.2026, v0.3.0) | CDP-Pipe über vererbte Handles (`--remote-debugging-io-pipes`), Windows-Engine, FFmpeg per mingw-w64, Windows-Ende-zu-Ende-Test in CI | Windows x64 ohne WSL |
+| **M9: Web Worker** ✅ (10.12.2026) | Uhr in Dedicated Workern, Gleichschritt und Ruhepunkt pro Bild, feste Zustellreihenfolge, OffscreenCanvas, `?worker`-Importe | Rechenintensive Kompositionen |
 
 ## 5a. Erkenntnisse aus der Umsetzung
 
@@ -232,7 +233,8 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | `Math.random`, `crypto.getRandomValues`/`randomUUID` | Geseedet (`--seed`), pro Bild neu geseedet, dadurch unabhängig von Reihenfolge und Parallelität |
 | CSS-Animationen/-Transitions, WAAPI | Pausiert, `currentTime` = Filmzeit (Start bei t = 0, wenn beim Laden vorhanden) |
 | Timer aus dem Setup, die beim Start noch laufen | **Fehler** (würden auf Echtzeit weiterlaufen) |
-| Web/Shared/Service Worker | **Fehler** (Unterstützung geplant) |
+| Dedicated Worker | Dieselbe Uhr, vor dem ersten Worker-Skript eingespielt; Gleichschritt mit der Seite, feste Zustellreihenfolge, Ruhepunkt vor jeder Aufnahme (siehe unten) |
+| Shared/Service Worker, verschachtelte Worker, Worker nach dem Setup | **Fehler** (siehe unten) |
 | Netzwerk außerhalb des Bundles | Blockiert und gemeldet |
 | Schriften | `@khepri-video/fonts` (Inter 4.1 eingebettet), `loadFont()` für eigene Schriften |
 | Asynchrone Assets | `hold()`/`withHold()`, bei Timeout Fehler mit Label |
@@ -240,6 +242,52 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Bewiesen durch | `khepri verify`: zwei frische Browser, entgegengesetzte Reihenfolge, dazu eine Wiederholung, Pixel-Hash-Vergleich |
 
 **Noch offen:** `beginFrame` (nur Linux), `AudioContext` in der Seite, iframes mit eigener Uhr, Schutz vor System-Schriften (Lint), schnellerer Video-Decoder (aktuell ein FFmpeg-Prozess pro Bild).
+
+### Web Worker (Stand M9)
+
+**Einspielen der Uhr:** `Target.setAutoAttach` mit `waitForDebuggerOnStart` hält jeden Dedicated Worker vor seinem ersten Skript an.
+- `Runtime.evaluate` funktioniert in diesem Zustand nicht (der Aufruf hängt, bis der Worker läuft). Deshalb setzt die Engine einen Instrumentierungs-Haltepunkt (`Debugger.setInstrumentationBreakpoint`, `beforeScriptExecution`), lässt den Worker laufen und spielt `runtime/clock.js` beim ersten Halt ein. `Debugger.disable` löst den Haltepunkt und setzt fort.
+- Das gilt auch für Modul-Worker (Halt vor dem ersten ausgewerteten Modul) und für `blob:`-Worker.
+- Netzwerk: Worker-Skripte, `importScripts()` und `fetch()` im Worker laufen über die `Fetch`-Abfangung der Seite (`Fetch.enable` gibt es auf Worker-Sitzungen nicht). Fremde Adressen werden blockiert und gemeldet. JS-Antworten tragen dieselbe CSP wie Dokumente, weil Worker ihre CSP aus der eigenen Antwort nehmen. Abgedeckt durch `engine/crates/khepri-render/tests/workers.rs`.
+
+**Gleichschritt:** Die Seite steuert die Worker über Kontrollnachrichten auf dem normalen `postMessage`-Kanal (FIFO).
+- Pro Bild: `frame` (Worker-Timer bis zur Filmzeit, rAF, Neu-Seeden mit `worker:<n>:frame:<f>`), dann Ruhepunkt, dann `render()`, dann wieder Ruhepunkt, dann Aufnahme.
+- Ein Timer, der *jetzt* fällig ist (`setTimeout(f, 0)`), läuft im Worker sofort, wenn er frei ist, und immer vor der nächsten Nachricht. rAF ist im Worker immer virtuell.
+
+**Ruhepunkt (Quiescence):** Die Seite schickt jedem Worker eine Probe.
+- Wegen FIFO beweist die Antwort, dass alle früheren Nachrichten behandelt sind. Die Antwort enthält Zähler (gesendet/empfangen), ausgeführte Timer und offene asynchrone Arbeit.
+- Verfolgt werden `fetch`, `createImageBitmap`, `WebAssembly.*`, Body-Lesen, `convertToBlob`, `FontFace.load`, `img.decode`, `crypto.subtle`, `scheduler` und lokale `MessageChannel`s (z. B. Reacts Scheduler).
+- Fertig ist ein Bild erst, wenn zwei Runden hintereinander ausgeglichen, untätig und unverändert sind. Ohne Ruhe nach 12 s oder 10 000 Runden gibt es einen Fehler mit dem Grund (z. B. Ping-Pong ohne Ende, „busy“, offene Arbeit).
+
+**Feste Zustellreihenfolge:** Nachrichten von Workern hält die Seite zurück und stellt sie erst zu, wenn *alle* Worker untätig sind, sortiert nach Worker (Erzeugungsreihenfolge).
+- Ohne das hinge die Reihenfolge zwischen zwei Workern vom Thread-Timing ab.
+- `terminate()` lässt den Worker die bereits gesendeten Nachrichten abarbeiten und schließt ihn dann. Was danach noch kommt, wird verworfen.
+
+**OffscreenCanvas:** `transferControlToOffscreen()` liefert ein eigenständiges `OffscreenCanvas`, die Seite behält das `<canvas>` (Kontext `bitmaprenderer`).
+- Nach dem Ruhepunkt holt die Seite per `createImageBitmap` einen Schnappschuss aus dem Worker und zeigt ihn an.
+- Grund: Ein echter Platzhalter bekommt seine Bilder asynchron am Haupt-Thread vorbei. Die Aufnahme könnte dann ein altes Bild zeigen.
+
+**Abgelehnt, mit präziser Fehlermeldung:**
+
+| Muster | Grund |
+|---|---|
+| Worker, die erst beim Rendern entstehen | Ihr Top-Level-Code liefe außerhalb der Filmzeit. Worker gehören ins Setup. |
+| Verschachtelte Worker | Nicht gesteuert |
+| `MessagePort` zwischen Seite und Worker, `BroadcastChannel` im Worker | Getrennte Kanäle haben keine feste Reihenfolge. `BroadcastChannel` erreicht außerdem andere Seiten des Renders. |
+| Setup-Timer im Worker, die beim Start noch laufen | Liefen auf Echtzeit weiter (wie in der Seite) |
+| Worker-Skript nicht im Bundle | Ladefehler wird gemeldet |
+| SharedWorker | Wird von allen Seiten eines Renders geteilt, parallele Seiten sähen sich gegenseitig |
+| Service Worker | Überlebt die Seite und fängt Anfragen ab |
+
+**Vertrag wie bei der Seite:** Ein Worker muss seine Ausgabe aus der Zeit bzw. dem Bild ableiten, die ihm die Seite schickt, nicht aus der Zahl früherer Nachrichten.
+- Zustand, der von der Vorgeschichte abhängt, lässt sich prinzipiell nicht erkennen, bevor man ihn vergleicht. `khepri verify` (umgekehrte Reihenfolge, Wiederholung) deckt ihn auf. Dafür gibt es einen Test.
+- Nicht verfolgt werden dynamisches `import()` und IndexedDB nach dem Setup sowie Wettläufe *innerhalb* eines Workers zwischen eigener asynchroner Arbeit und eingehenden Nachrichten.
+- `SharedArrayBuffer` gibt es nicht, weil die Seite nicht cross-origin-isoliert ist.
+- Die Vorschau (Player, Studio) spielt die Uhr nicht in Worker ein. Dort laufen sie auf Echtzeit.
+
+**Bündeln:** `import url from './sim.worker.ts?worker'` baut den Worker als eigenes Skript (IIFE, klassisch oder als Modul nutzbar) und liefert seine URL. Beispiel: `examples/worker/` (Julia-Menge im Worker plus Orbit-Animation in einem übergebenen Canvas). Es ist bei 1 und 4 Seiten bildgleich.
+
+**Nebenfund:** `ctx.imageSmoothingQuality = 'high'` beim Hochskalieren mit `drawImage` wich in `verify` um 1/255 in ein bis zwei Pixeln ab, die Standardqualität nicht. Das Beispiel nutzt deshalb die Standardqualität.
 
 ### Medien und Audio (Stand M3)
 

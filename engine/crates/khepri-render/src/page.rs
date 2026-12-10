@@ -52,6 +52,8 @@ pub struct PageConfig {
 #[derive(Default)]
 struct PageState {
     errors: Vec<String>,
+    /// The clock (with this page's seed) injected into the page's workers.
+    worker_clock: String,
 }
 
 struct Shared {
@@ -59,6 +61,8 @@ struct Shared {
     verbose: bool,
     ffmpeg: Option<PathBuf>,
     pages: Mutex<HashMap<String, Arc<Mutex<PageState>>>>,
+    /// Dedicated-worker sessions → the page session that started them.
+    workers: Mutex<HashMap<String, String>>,
     blocked: Mutex<Vec<String>>,
     /// Opened video sources (probed once, decoded in cached batches).
     videos: Mutex<HashMap<PathBuf, Arc<khepri_encode::video::VideoSource>>>,
@@ -87,6 +91,7 @@ impl Engine {
             verbose,
             ffmpeg,
             pages: Mutex::default(),
+            workers: Mutex::default(),
             blocked: Mutex::default(),
             videos: Mutex::default(),
         });
@@ -163,16 +168,18 @@ impl Page {
             "Emulation.setFocusEmulationEnabled",
             json!({ "enabled": true }),
         )?;
-        // Workers cannot follow film time yet: detect them and fail loudly.
+        // Every worker is paused before its first script so the clock can be
+        // injected (see `dispatch`); shared and service workers are refused.
         s.call(
             "Target.setAutoAttach",
             json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
         )?;
 
-        let clock_config = json!({ "seed": seed }).to_string();
+        let clock = clock_source(seed);
+        lock(&self.state).worker_clock.clone_from(&clock);
         s.call(
             "Page.addScriptToEvaluateOnNewDocument",
-            json!({ "source": CLOCK_JS.replace("__KHEPRI_CONFIG__", &clock_config) }),
+            json!({ "source": clock }),
         )?;
         s.call(
             "Page.addScriptToEvaluateOnNewDocument",
@@ -224,7 +231,7 @@ impl Page {
                 }}
                 if (window.__khepri.protocol !== 1) throw new Error('unsupported Khepri page protocol ' + window.__khepri.protocol);
                 await window.__khepri.ready;
-                window.__khepriClock.start();
+                await window.__khepriClock.start();
                 return window.__khepri.meta;
             }})()"
         );
@@ -308,6 +315,14 @@ impl Page {
     }
 }
 
+/// The virtual clock for a page and its workers. `workers: true` turns on
+/// worker coordination, which needs the engine to inject the clock into each
+/// worker (the player/studio preview does not).
+fn clock_source(seed: &str) -> String {
+    let config = json!({ "seed": seed, "workers": true }).to_string();
+    CLOCK_JS.replace("__KHEPRI_CONFIG__", &config)
+}
+
 pub fn parse_meta(v: &Value) -> Result<Meta, RenderError> {
     let bad = |what: &str| RenderError::Page(format!("invalid composition meta: {what} ({v})"));
     let fps = v["fps"].as_array().ok_or_else(|| bad("fps"))?;
@@ -387,6 +402,9 @@ fn record_blocked(shared: &Shared, what: String) {
 }
 
 fn page_error(shared: &Shared, sid: Option<&str>, msg: String) {
+    // Errors in a worker belong to the page that started it.
+    let parent = sid.and_then(|s| lock(&shared.workers).get(s).cloned());
+    let sid = parent.as_deref().or(sid);
     let pages = lock(&shared.pages);
     if let Some(state) = sid.and_then(|s| pages.get(s)) {
         lock(state).errors.push(msg);
@@ -415,29 +433,17 @@ fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Arc<Shared
                 );
             }
             "Inspector.targetCrashed" => page_error(shared, sid, "the page crashed".into()),
-            "Target.attachedToTarget" => {
-                let kind = ev.params["targetInfo"]["type"]
-                    .as_str()
-                    .unwrap_or("unknown");
-                let child = ev.params["sessionId"].as_str();
-                // Our own tabs attach at browser level (no session): ignore.
-                // Workers attach to a page session.
-                let is_worker = matches!(kind, "worker" | "shared_worker" | "service_worker");
-                let from_page = sid.is_some_and(|s| lock(&shared.pages).contains_key(s));
-                if is_worker && from_page {
-                    page_error(
-                        shared,
-                        sid,
-                        format!(
-                            "Khepri determinism: the composition started a {kind}. Workers cannot follow \
-                             film time yet, so their output would not be reproducible (support is planned)."
-                        ),
-                    );
+            "Target.attachedToTarget" => on_attached(cdp, shared, sid, &ev.params),
+            "Target.detachedFromTarget" => {
+                if let Some(child) = ev.params["sessionId"].as_str() {
+                    lock(&shared.workers).remove(child);
                 }
-                if from_page && let Some(child) = child {
-                    let _ = cdp
-                        .session(child)
-                        .call("Runtime.runIfWaitingForDebugger", json!({}));
+            }
+            "Debugger.paused" => {
+                // A worker stopped before its first script: inject the clock.
+                if let Some(sid) = sid.filter(|s| lock(&shared.workers).contains_key(*s)) {
+                    let (session, shared) = (cdp.session(sid), Arc::clone(shared));
+                    std::thread::spawn(move || inject_worker_clock(&session, &shared));
                 }
             }
             "Log.entryAdded" => {
@@ -476,6 +482,94 @@ fn dispatch(events: &Receiver<Event>, cdp: &khepri_cdp::Cdp, shared: &Arc<Shared
     }
 }
 
+/// A target attached to one of our pages. Dedicated workers get the virtual
+/// clock before any of their own code runs: they wait for the debugger, we
+/// set an instrumentation breakpoint before the first script, resume, and on
+/// that pause evaluate the clock (`Debugger.paused`). Their requests go
+/// through the page's `Fetch` interception like every other request.
+fn on_attached(cdp: &khepri_cdp::Cdp, shared: &Arc<Shared>, sid: Option<&str>, params: &Value) {
+    let kind = params["targetInfo"]["type"].as_str().unwrap_or("unknown");
+    // Our own tabs attach at browser level (no session): ignore.
+    let Some(parent) = sid.filter(|s| lock(&shared.pages).contains_key(*s)) else {
+        return;
+    };
+    let Some(child) = params["sessionId"].as_str() else {
+        return;
+    };
+    let session = cdp.session(child);
+    if kind == "worker" {
+        lock(&shared.workers).insert(child.to_owned(), parent.to_owned());
+        let shared = Arc::clone(shared);
+        std::thread::spawn(move || {
+            let prepared = session
+                .call("Debugger.enable", json!({}))
+                .and_then(|_| {
+                    session.call(
+                        "Debugger.setInstrumentationBreakpoint",
+                        json!({ "instrumentation": "beforeScriptExecution" }),
+                    )
+                })
+                .and_then(|_| session.call("Runtime.runIfWaitingForDebugger", json!({})))
+                .and_then(|_| session.call("Runtime.enable", json!({})));
+            if let Err(e) = prepared {
+                page_error(
+                    &shared,
+                    Some(session.id()),
+                    format!("Khepri: cannot prepare a worker for film time: {e}"),
+                );
+            }
+        });
+        return;
+    }
+    if let Some(problem) = forbidden_target(kind) {
+        page_error(shared, Some(parent), problem);
+    }
+    let _ = session.call("Runtime.runIfWaitingForDebugger", json!({}));
+}
+
+/// Targets a composition may not start, with the reason.
+fn forbidden_target(kind: &str) -> Option<String> {
+    match kind {
+        "shared_worker" => Some(
+            "Khepri determinism: the composition started a SharedWorker. It is shared by all pages of a \
+             render (parallel pages would see each other's state), so it is not supported; use a \
+             dedicated Worker."
+                .into(),
+        ),
+        "service_worker" => Some(
+            "Khepri: the composition registered a Service Worker. Service workers outlive the page and \
+             intercept requests, so they are not allowed."
+                .into(),
+        ),
+        _ => None,
+    }
+}
+
+fn inject_worker_clock(session: &Session, shared: &Shared) {
+    let parent = lock(&shared.workers).get(session.id()).cloned();
+    let state = parent.and_then(|p| lock(&shared.pages).get(&p).cloned());
+    let clock = state
+        .map(|s| lock(&s).worker_clock.clone())
+        .unwrap_or_default();
+    let injected = session.call(
+        "Runtime.evaluate",
+        json!({ "expression": clock, "returnByValue": true }),
+    );
+    let problem = match &injected {
+        Ok(r) => r.get("exceptionDetails").map(describe_exception),
+        Err(e) => Some(e.to_string()),
+    };
+    if let Some(p) = problem {
+        page_error(
+            shared,
+            Some(session.id()),
+            format!("Khepri: cannot inject the virtual clock into a worker: {p}"),
+        );
+    }
+    // Disabling the debugger removes the breakpoint and resumes the worker.
+    let _ = session.call("Debugger.disable", json!({}));
+}
+
 fn handle_fetch(session: &Session, shared: &Arc<Shared>, params: &Value) {
     let Some(id) = params["requestId"].as_str() else {
         return;
@@ -495,7 +589,8 @@ fn handle_fetch(session: &Session, shared: &Arc<Shared>, params: &Value) {
                     json!({ "name": "X-Content-Type-Options", "value": "nosniff" }),
                     json!({ "name": "Cache-Control", "value": "no-store" }),
                 ];
-                if mime.starts_with("text/html") {
+                // Worker scripts take their CSP from their own response.
+                if mime.starts_with("text/html") || mime.starts_with("text/javascript") {
                     headers.push(json!({ "name": "Content-Security-Policy", "value": serve::CSP }));
                 }
                 session.call(
@@ -629,5 +724,15 @@ mod tests {
     #[test]
     fn clock_shim_has_config_placeholder() {
         assert!(CLOCK_JS.contains("__KHEPRI_CONFIG__"));
+        let clock = clock_source("s\"eed");
+        assert!(clock.contains(r#"{"seed":"s\"eed","workers":true}"#));
+    }
+
+    #[test]
+    fn refuses_shared_and_service_workers() {
+        assert!(forbidden_target("shared_worker").is_some_and(|m| m.contains("SharedWorker")));
+        assert!(forbidden_target("service_worker").is_some_and(|m| m.contains("Service Worker")));
+        assert!(forbidden_target("worker").is_none());
+        assert!(forbidden_target("iframe").is_none());
     }
 }

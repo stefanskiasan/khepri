@@ -27,7 +27,7 @@
     }
     await window.__khepri.ready;
     if (!started) {
-      window.__khepriClock.start();
+      await window.__khepriClock.start();
       started = true;
     }
     return window.__khepri;
