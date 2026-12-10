@@ -22,6 +22,9 @@ COMMANDS:
                                   [default: from the output extension]
             --motion-blur <N>     True motion blur: N sub-frames per frame, averaged in linear light
             --shutter <DEG>       Shutter angle for motion blur [default: 180]
+            --lut <FILE.cube>     Apply a 3D LUT (Adobe/Resolve .cube, size <= 65) to every frame
+            --hdr <pq|hlg>        Deliver BT.2020 10-bit HDR (SDR content, reference white
+                                  203 cd/m²): prores, webm (VP9 profile 2), mp4 (H.264 High 10)
             --chunks <N>          Render as N parallel segments (separate browsers), then join
             --segment             Write a video-only segment + <output>.json (for `concat`)
             --cache <DIR>         Reuse segments with identical content (bundle, props, options)
@@ -237,6 +240,8 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut cache: Option<PathBuf> = None;
     let mut chunks: Option<usize> = None;
     let mut otio: Option<Option<PathBuf>> = None;
+    let mut lut: Option<std::sync::Arc<khepri_render::color::Lut>> = None;
+    let mut hdr: Option<khepri_render::Hdr> = None;
     while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
         if common.take(&arg, parser)? {
             continue;
@@ -275,6 +280,14 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
                 blur_samples = Some(parse_num(parser, "--motion-blur")?);
             }
             Arg::Long(l) if l == "shutter" => shutter = parse_num(parser, "--shutter")?,
+            Arg::Long(l) if l == "lut" => {
+                let path = PathBuf::from(parser.value().map_err(err)?);
+                lut = Some(std::sync::Arc::new(khepri_render::color::Lut::load(&path)?));
+            }
+            Arg::Long(l) if l == "hdr" => {
+                let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
+                hdr = Some(khepri_render::Hdr::parse(&v).ok_or("--hdr expects pq or hlg")?);
+            }
             Arg::Long(l) if l == "loudness" => {
                 let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
                 loudness = if v == "off" {
@@ -333,6 +346,8 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         segment,
         cache,
         otio,
+        lut,
+        hdr,
     };
     if let Some(n) = chunks {
         render_chunked(&base, n)?;

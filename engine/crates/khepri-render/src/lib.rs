@@ -14,6 +14,7 @@
 //! (`clock.js`) before any page script runs.
 
 mod blend;
+pub mod color;
 pub mod otio;
 mod page;
 pub mod segment;
@@ -23,7 +24,7 @@ pub use page::Meta;
 use page::PageConfig;
 
 use khepri_cdp::CdpError;
-pub use khepri_encode::Codec;
+pub use khepri_encode::{Codec, Hdr};
 use khepri_encode::{EncodeOptions, Encoder, Input};
 use page::Engine;
 use serde_json::{Value, json};
@@ -31,6 +32,7 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -137,6 +139,21 @@ pub struct RenderOptions {
     pub cache: Option<PathBuf>,
     /// Also write an OpenTimelineIO timeline of the render here (see [`otio`]).
     pub otio: Option<PathBuf>,
+    /// 3D LUT applied to every output frame (sRGB in, sRGB out).
+    pub lut: Option<Arc<color::Lut>>,
+    /// SDR-in-HDR delivery: BT.2020, 10-bit, PQ or HLG (see [`color`]).
+    pub hdr: Option<Hdr>,
+}
+
+impl RenderOptions {
+    /// LUT/HDR settings as recorded in cache keys and segment sidecars.
+    #[must_use]
+    pub fn color_id(&self) -> Value {
+        json!({
+            "lut": self.lut.as_ref().map(|l| l.digest_hex()),
+            "hdr": self.hdr.map(Hdr::trc),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -244,26 +261,51 @@ pub(crate) fn sibling(output: &Path, suffix: &str) -> PathBuf {
     output.with_file_name(format!(".{name}.{suffix}"))
 }
 
+/// What `produce` hands to the sink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameKind {
+    /// The PNG as captured.
+    Png,
+    /// 8-bit RGBA (after motion blur).
+    Rgba8,
+    /// 16-bit little-endian RGBA (after LUT / HDR processing).
+    Rgba16,
+}
+
+impl FrameKind {
+    fn of(opts: &RenderOptions) -> Self {
+        if opts.lut.is_some() || opts.hdr.is_some() {
+            Self::Rgba16
+        } else if opts.motion_blur.is_some() {
+            Self::Rgba8
+        } else {
+            Self::Png
+        }
+    }
+}
+
 /// Where finished frames go.
 enum Sink {
     Video(Encoder),
-    Pngs { dir: PathBuf, raw: bool },
+    Pngs { dir: PathBuf, kind: FrameKind },
 }
 
 impl Sink {
     fn push(&mut self, frame: &[u8], index: u64, size: (u32, u32)) -> Result<(), RenderError> {
         match self {
             Self::Video(enc) => Ok(enc.push_frame(frame)?),
-            Self::Pngs { dir, raw } => {
-                let png = if *raw {
-                    blend::encode_png(&blend::Rgba {
+            Self::Pngs { dir, kind } => {
+                let png = match kind {
+                    FrameKind::Png => frame.to_vec(),
+                    FrameKind::Rgba8 => blend::encode_png(&blend::Rgba {
                         width: size.0,
                         height: size.1,
                         data: frame.to_vec(),
                     })
-                    .map_err(RenderError::Browser)?
-                } else {
-                    frame.to_vec()
+                    .map_err(RenderError::Browser)?,
+                    FrameKind::Rgba16 => {
+                        blend::encode_png16(size.0, size.1, frame).map_err(RenderError::Browser)?
+                    }
                 };
                 std::fs::write(dir.join(format!("frame-{index:06}.png")), png)
                     .map_err(|e| RenderError::Browser(format!("cannot write frame: {e}")))
@@ -273,23 +315,41 @@ impl Sink {
 }
 
 /// One output frame: a PNG, or (with motion blur) raw RGBA averaged from
-/// sub-frames spread evenly across the open shutter.
+/// sub-frames spread evenly across the open shutter, then (with a LUT or
+/// HDR) color-processed to 16-bit RGBA.
 fn produce(
     page: &page::Page,
     frame: u64,
     blur: Option<MotionBlur>,
+    color: Option<&color::ColorPipeline>,
 ) -> Result<Vec<u8>, RenderError> {
-    let Some(b) = blur else {
-        return page.capture(frame, 0.0);
+    let img = match blur {
+        None => {
+            let png = page.capture(frame, 0.0)?;
+            if color.is_none() {
+                return Ok(png);
+            }
+            blend::decode_png(&png).map_err(RenderError::Browser)?
+        }
+        Some(b) => {
+            let mut acc: Option<blend::Accumulator> = None;
+            for k in 0..b.samples {
+                let sub = (f64::from(k) + 0.5) / f64::from(b.samples) * (b.shutter / 360.0);
+                let img =
+                    blend::decode_png(&page.capture(frame, sub)?).map_err(RenderError::Browser)?;
+                let a = acc.get_or_insert_with(|| blend::Accumulator::new(img.width, img.height));
+                a.add(&img).map_err(RenderError::Browser)?;
+            }
+            let Some(a) = acc else {
+                return Ok(Vec::new());
+            };
+            a.finish()
+        }
     };
-    let mut acc: Option<blend::Accumulator> = None;
-    for k in 0..b.samples {
-        let sub = (f64::from(k) + 0.5) / f64::from(b.samples) * (b.shutter / 360.0);
-        let img = blend::decode_png(&page.capture(frame, sub)?).map_err(RenderError::Browser)?;
-        let a = acc.get_or_insert_with(|| blend::Accumulator::new(img.width, img.height));
-        a.add(&img).map_err(RenderError::Browser)?;
-    }
-    Ok(acc.map(|a| a.finish().data).unwrap_or_default())
+    Ok(match color {
+        Some(c) => c.apply(&img),
+        None => img.data,
+    })
 }
 
 /// Captures `range` with all pages (round-robin) and feeds the sink in
@@ -299,6 +359,7 @@ fn capture_frames(
     pages: &[page::Page],
     range: &Range<u64>,
     blur: Option<MotionBlur>,
+    color: Option<&color::ColorPipeline>,
     sink: &mut Sink,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<(), RenderError> {
@@ -315,7 +376,7 @@ fn capture_frames(
             let frames = range.clone().skip(w).step_by(n);
             s.spawn(move || {
                 for frame in frames {
-                    let shot = produce(page, frame, blur);
+                    let shot = produce(page, frame, blur, color);
                     let failed = shot.is_err();
                     if tx.send(shot).is_err() || failed {
                         break;
@@ -473,6 +534,24 @@ fn validate_format(opts: &RenderOptions) -> Result<(), RenderError> {
             ));
         }
     }
+    if opts.hdr.is_some() {
+        match opts.format {
+            OutputFormat::Video(Codec::Vp9) if opts.source.transparent => {
+                return Err(RenderError::Invalid(
+                    "--hdr with --transparent needs --format prores (VP9 has no 10-bit alpha)"
+                        .into(),
+                ));
+            }
+            OutputFormat::Video(c) if c.supports_hdr() => {}
+            _ => {
+                return Err(RenderError::Invalid(
+                    "--hdr needs a 10-bit video format: --format prores (.mov), webm (VP9 profile 2) \
+                     or mp4 (H.264 High 10)"
+                        .into(),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -482,6 +561,8 @@ fn open_sink(
     video_tmp: &Path,
     created_dir: &mut bool,
 ) -> Result<Sink, RenderError> {
+    let (width, height) = (meta.width, meta.height);
+    let kind = FrameKind::of(opts);
     Ok(match opts.format {
         OutputFormat::Video(codec) => Sink::Video(Encoder::spawn(
             &opts.ffmpeg,
@@ -490,14 +571,12 @@ fn open_sink(
                 fps: meta.fps,
                 codec,
                 crf: opts.crf,
-                input: if opts.motion_blur.is_some() {
-                    Input::Rgba {
-                        width: meta.width,
-                        height: meta.height,
-                    }
-                } else {
-                    Input::Png
+                input: match kind {
+                    FrameKind::Png => Input::Png,
+                    FrameKind::Rgba8 => Input::Rgba { width, height },
+                    FrameKind::Rgba16 => Input::Rgba64 { width, height },
                 },
+                hdr: opts.hdr,
             },
         )?),
         OutputFormat::PngSequence => {
@@ -507,7 +586,7 @@ fn open_sink(
             })?;
             Sink::Pngs {
                 dir: opts.output.clone(),
-                raw: opts.motion_blur.is_some(),
+                kind,
             }
         }
     })
@@ -585,11 +664,12 @@ fn store_segment(
     meta: &Meta,
     range: &Range<u64>,
     manifests: &[Value],
+    color: &Value,
     cache: Option<&Path>,
 ) -> Result<(), RenderError> {
     std::fs::rename(video_tmp, output)
         .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
-    segment::write_sidecar(output, meta, range, manifests)?;
+    segment::write_sidecar(output, meta, range, manifests, color)?;
     if let Some(entry) = cache {
         if let Some(dir) = entry.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -598,6 +678,26 @@ fn store_segment(
         let _ = std::fs::copy(segment::sidecar(output), segment::sidecar(entry));
     }
     Ok(())
+}
+
+/// Opens one page per worker (at most one per frame) and resolves the frame range.
+fn open_pages(
+    engine: &Engine,
+    config: &page::PageConfig,
+    opts: &RenderOptions,
+) -> Result<(Vec<page::Page>, Meta, std::ops::Range<u64>), RenderError> {
+    let first = engine.open_page(config)?;
+    let meta = first.meta().clone();
+    let range = opts.frames.clone().unwrap_or(0..meta.duration_in_frames);
+    check_range(&range, &meta)?;
+    let n = usize::try_from(range.end - range.start)
+        .unwrap_or(usize::MAX)
+        .min(opts.concurrency.max(1));
+    let mut pages = vec![first];
+    for _ in 1..n {
+        pages.push(engine.open_page(config)?);
+    }
+    Ok((pages, meta, range))
 }
 
 /// Renders a composition. `progress` gets (done, total).
@@ -637,23 +737,21 @@ pub fn render(
     let mut created_dir = false;
 
     let result = (|| {
-        let first = engine.open_page(&config)?;
-        let meta = first.meta().clone();
-        let range = opts.frames.clone().unwrap_or(0..meta.duration_in_frames);
-        check_range(&range, &meta)?;
+        let (pages, meta, range) = open_pages(&engine, &config, opts)?;
         let total = range.end - range.start;
-        let n = usize::try_from(total)
-            .unwrap_or(usize::MAX)
-            .min(opts.concurrency.max(1));
-
-        let mut pages = vec![first];
-        for _ in 1..n {
-            pages.push(engine.open_page(&config)?);
-        }
+        let n = pages.len();
 
         let mut sink = open_sink(opts, &meta, &video_tmp, &mut created_dir)?;
 
-        let outcome = capture_frames(&pages, &range, opts.motion_blur, &mut sink, &mut progress);
+        let color = color::ColorPipeline::new(opts.lut.clone(), opts.hdr);
+        let outcome = capture_frames(
+            &pages,
+            &range,
+            opts.motion_blur,
+            color.as_ref(),
+            &mut sink,
+            &mut progress,
+        );
         finish_sink(sink, outcome)?;
 
         // Audio: every page saw some frames, so union what they declared.
@@ -671,6 +769,7 @@ pub fn render(
                 &meta,
                 &range,
                 &manifests,
+                &opts.color_id(),
                 cache_entry.as_deref(),
             )?;
             return Ok((meta, total, n, None, None));

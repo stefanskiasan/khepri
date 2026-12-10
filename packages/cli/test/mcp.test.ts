@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, insideRoot, otioArg, TOOLS } from '../src/mcp.ts';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { colorArgs, handle, insideRoot, otioArg, TOOLS } from '../src/mcp.ts';
 
 const root = '/work/space';
 
@@ -25,6 +28,46 @@ test('paths outside the workspace are refused (as tool errors, not crashes)', as
   const r = (await handle(root, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'khepri_render', arguments: { entry: 'v.ts', output: '../../evil.mp4' } } }, '0.0.1')) as any;
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /outside the workspace/);
+});
+
+test('render exposes lut and hdr; LUT paths must stay in the workspace, also through symlinks', async () => {
+  const render = TOOLS.find((t) => t.name === 'khepri_render')!;
+  const props = render.inputSchema.properties as Record<string, { enum?: readonly string[] }>;
+  assert.ok(props.lut);
+  assert.deepEqual(props.hdr?.enum, ['pq', 'hlg']);
+
+  const ws = mkdtempSync(join(tmpdir(), 'khepri-mcp-ws-'));
+  const outside = mkdtempSync(join(tmpdir(), 'khepri-mcp-out-'));
+  try {
+    writeFileSync(join(ws, 'look.cube'), 'LUT_3D_SIZE 2\n');
+    writeFileSync(join(outside, 'secret.cube'), 'x');
+    assert.deepEqual(colorArgs(ws, { lut: 'look.cube', hdr: 'pq' }), ['--lut', join(realpathSync(ws), 'look.cube'), '--hdr', 'pq']);
+    assert.throws(() => colorArgs(ws, { lut: join(outside, 'secret.cube') }), /outside the workspace/);
+    assert.throws(() => colorArgs(ws, { lut: '../escape.cube' }), /outside the workspace/);
+    assert.throws(() => colorArgs(ws, { lut: 'missing.cube' }), /does not exist/);
+    assert.throws(() => colorArgs(ws, { lut: 'video.ts' }), /\.cube/);
+    assert.throws(() => colorArgs(ws, { hdr: 'dolby-vision' }), /pq.*hlg/);
+    assert.deepEqual(colorArgs(ws, {}), []);
+    // Through the tool: refused before anything is bundled or rendered.
+    const call = async (lut: string) =>
+      (await handle(ws, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'khepri_render', arguments: { entry: 'v.ts', output: 'o.mp4', lut } } }, '0.0.1')) as any;
+    const r = await call('../escape.cube');
+    assert.equal(r.result.isError, true);
+    assert.match(r.result.content[0].text, /outside the workspace/);
+    let linked = true;
+    try {
+      symlinkSync(join(outside, 'secret.cube'), join(ws, 'link.cube'));
+    } catch {
+      linked = false; // Windows without symlink privilege
+    }
+    if (linked) {
+      assert.throws(() => colorArgs(ws, { lut: 'link.cube' }), /outside the workspace/);
+      assert.match((await call('link.cube')).result.content[0].text, /outside the workspace/);
+    }
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test('unknown methods and notifications', async () => {

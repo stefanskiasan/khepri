@@ -59,6 +59,25 @@ pub fn encode_png(img: &Rgba) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Encodes 16-bit little-endian RGBA (`rgba64le`) as a 16-bit PNG.
+///
+/// # Errors
+/// Encoder failures.
+pub fn encode_png16(width: u32, height: u32, le: &[u8]) -> Result<Vec<u8>, String> {
+    // PNG stores 16-bit samples big-endian.
+    let be: Vec<u8> = le.chunks_exact(2).flat_map(|s| [s[1], s[0]]).collect();
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Sixteen);
+        enc.set_compression(png::Compression::Fast);
+        let mut w = enc.write_header().map_err(|e| e.to_string())?;
+        w.write_image_data(&be).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
 fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.040_45 {
         c / 12.92
