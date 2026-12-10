@@ -1,21 +1,25 @@
 {
-  "release": "ffmpeg-9.1-khepri1",
+  "release": "ffmpeg-9.1-khepri2",
   "checksums": {
     "aarch64-apple-darwin": {
-      "ffmpeg": "44418dd3222ae753504931447c2004e1209b31006b21a8eb4e32548bea2e7cb1",
-      "ffprobe": "f046a64c45ecaa3bb674132c7d4d15d0b46d2480f596130128d8120c14c8bba3"
+      "ffmpeg": "0ebe82659f5e55f1dc5d8a7294b41c1f32d146c53c3bd4fb4a509bc7ee321747",
+      "ffprobe": "dda2b6e8916ada9a451fd3b20c55263fbe3f78bec61ae69908053cd9be53abdd"
     },
     "aarch64-unknown-linux-gnu": {
-      "ffmpeg": "fdb9f8766b5c9ff7e1f9f8528464bf99f7c7eacfa42ef8461f81966c387547ee",
-      "ffprobe": "ac6fca6de850a7eab50f2d15305ef5a19430d9557ffbab7255b6613b274ca9bb"
+      "ffmpeg": "dfd8c26c0226fb3c46dec7f0e88f7a494f5549a501ff28b8f74570a5a0876870",
+      "ffprobe": "8bd3bff1c5c7d606ff520e2e538cb7820035426eb413c1b33a0d1d3fb948a507"
     },
     "x86_64-apple-darwin": {
-      "ffmpeg": "d801427479546e245284bd083716985637c8d495813d6fed19f174838f196494",
-      "ffprobe": "4e7fa5cec90dfef316bd3e31ae3591c34a847e87ecdd89e8a9fd63c7c6973344"
+      "ffmpeg": "e1488a46ff7e41f485078d75961363d4eadde49e7312b7b6cd368600f964a1ad",
+      "ffprobe": "df3e8873324bc924d6b46dfc207e1953f5e11e0dab84d6789202bd464908477a"
+    },
+    "x86_64-pc-windows-msvc": {
+      "ffmpeg": "ab00054b52dc8dfdf4f970f8d9f805c7cc365d3231f2f062c6d938bfeaaf1d01",
+      "ffprobe": "712431ceb3308b6ec95df40c8e59a828843194335b3fd70f261d25da18bc5904"
     },
     "x86_64-unknown-linux-gnu": {
-      "ffmpeg": "76c25b92b770aaf14563367d581826ec86eb2c60a19d0b91e02d5b9431ba5558",
-      "ffprobe": "d33aa8993abe9b73ef971e6244f2cd267582c41a8e3a2ac38cffe1d7d499ca72"
+      "ffmpeg": "d3d81f5dca71326bfe90a3466a86fabc9f9e8fd4c6178469a80ec36146e6670c",
+      "ffprobe": "45c9d392b3c953ec660f13f0f7894af4982a1e92be3f32a7f1d0d5bcd4b04f2f"
     }
   }
 }

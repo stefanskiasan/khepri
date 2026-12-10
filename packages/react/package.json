@@ -1,6 +1,6 @@
 {
   "name": "@khepri-video/react",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Write Khepri compositions as React components",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,8 +9,8 @@
   },
   "files": ["src"],
   "dependencies": {
-    "@khepri-video/core": "0.2.2",
-    "@khepri-video/vanilla": "0.2.2"
+    "@khepri-video/core": "0.3.0",
+    "@khepri-video/vanilla": "0.3.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",

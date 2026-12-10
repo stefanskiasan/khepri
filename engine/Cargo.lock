@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "khepri-audio"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "khepri-encode",
  "serde_json",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "khepri-browser"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "command-fds",
  "khepri-cdp",
@@ -317,14 +317,14 @@ dependencies = [
 
 [[package]]
 name = "khepri-cdp"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "khepri-cli"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "khepri-audio",
  "khepri-browser",
@@ -336,14 +336,14 @@ dependencies = [
 
 [[package]]
 name = "khepri-encode"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "khepri-time",
 ]
 
 [[package]]
 name = "khepri-render"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "base64",
  "khepri-audio",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "khepri-time"
-version = "0.2.2"
+version = "0.3.0"
 
 [[package]]
 name = "lexopt"

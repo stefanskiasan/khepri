@@ -103,3 +103,47 @@ jobs:
             test -f "app-$t/.claude/skills/khepri/SKILL.md" && test -f "app-$t/.mcp.json"
           done
           (cd app-react && npm run typecheck)
+
+  e2e-windows:
+    name: End-to-end render (Windows, no WSL)
+    needs: [engine, sdk]
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+      - run: engine/target/release/khepri.exe browser install
+      - run: npm ci --ignore-scripts
+      # FFmpeg: Khepri's pinned Windows build, downloaded and verified by the CLI.
+      - name: Verify determinism and render (vanilla, React + video + audio)
+        run: |
+          npm run khepri -- verify examples/hello/video.ts
+          npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
+          npm run khepri -- render examples/react/video.tsx -o react.mp4
+      - name: Check output
+        run: |
+          ffprobe="$LOCALAPPDATA/khepri/cache/ffmpeg/$(node -p "require('./packages/cli/src/ffmpeg.json').release")/ffprobe.exe"
+          frames=$("$ffprobe" -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 hello.mp4 | tr -d '\r')
+          test "$frames" = "150" || { echo "expected 150 frames, got $frames"; exit 1; }
+          "$ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 react.mp4 | grep -q aac
+      - name: New-user flow (pack → init → render → check)
+        run: |
+          set -euo pipefail
+          node scripts/pack.ts --out "$RUNNER_TEMP/pk" --mode local
+          export KHEPRI_PACKAGES="$RUNNER_TEMP/pk" KHEPRI_ENGINE="$(cygpath -w "$PWD/engine/target/release/khepri.exe")"
+          v=$(node -p "require('./packages/cli/package.json').version")
+          cd "$RUNNER_TEMP"
+          for t in react html; do
+            npx --yes --package="$RUNNER_TEMP/pk/khepri-video-cli-$v.tgz" -- khepri init "app-$t" --template "$t"
+            (cd "app-$t" && npm run render && npm run check && test -s out/video.mp4)
+          done
+          grep -q '"cmd"' app-react/.mcp.json
+          (cd app-react && npm run typecheck)

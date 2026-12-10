@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@khepri-video/core": "0.2.2",
-    "@khepri-video/fonts": "0.2.2",
-    "@khepri-video/vanilla": "0.2.2",
+    "@khepri-video/core": "0.3.0",
+    "@khepri-video/fonts": "0.3.0",
+    "@khepri-video/vanilla": "0.3.0",
     "zod": "4.6.7"
   },
   "scripts": {
