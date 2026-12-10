@@ -17,5 +17,12 @@ zip.workspace = true
 [target.'cfg(unix)'.dependencies]
 command-fds.workspace = true
 
-[lints]
-workspace = true
+# Same as the workspace lints, except unsafe_code is deny instead of forbid:
+# the Windows pipe transport needs one documented Win32 call (launch.rs, `win`).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+doc_markdown = "allow"

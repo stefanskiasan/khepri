@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag `vX.Y.Z` (matching packages/cli/package.json) to publish:
-# prebuilt engines for macOS/Linux, SHA-256 sums, and installable tarballs of
+# prebuilt engines for macOS/Linux/Windows, SHA-256 sums, and installable tarballs of
 # every @khepri-video/* package on a GitHub release. The CLI tarball embeds the
 # engine checksums, so `khepri` only runs an engine whose hash it knows.
 
@@ -23,6 +23,7 @@ jobs:
           - { target: x86_64-apple-darwin, os: macos-15 }
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,12 +34,16 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
       - name: Build
+        shell: bash
+        # Windows: link the C runtime statically, so no Visual C++ redistributable is needed.
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
         run: cargo build --release --locked --manifest-path engine/Cargo.toml --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
           set -euo pipefail
-          bin=engine/target/${{ matrix.target }}/release/khepri
+          bin=engine/target/${{ matrix.target }}/release/khepri${{ runner.os == 'Windows' && '.exe' || '' }}
           file "$bin" || true
           mkdir -p dist
           gzip -9 -n -c "$bin" > dist/khepri-engine-${{ matrix.target }}.gz
@@ -79,7 +84,7 @@ jobs:
             const fs = require("fs"); const out = {};
             for (const f of fs.readdirSync("engines")) if (f.endsWith(".sha256"))
               out[f.replace(/^khepri-engine-|\.sha256$/g, "")] = fs.readFileSync("engines/" + f, "utf8").trim();
-            if (Object.keys(out).length !== 4) throw new Error("expected 4 engines, got " + Object.keys(out));
+            if (Object.keys(out).length !== 5) throw new Error("expected 5 engines, got " + Object.keys(out));
             fs.writeFileSync("engine-checksums.json", JSON.stringify(out, null, 2) + "\n");
             console.log(out);'
       - name: Pack

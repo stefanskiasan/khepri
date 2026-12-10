@@ -26,6 +26,8 @@ jobs:
           - { target: x86_64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          # Cross-compiled with mingw-w64; smoke-tested on Windows below.
+          - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, cross: x86_64-w64-mingw32 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,14 +40,27 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET=12.0 scripts/build-ffmpeg.sh out
           otool -L out/ffmpeg
       - name: Build (Linux, static musl)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.cross
         run: |
           docker run --rm -v "$PWD:/w" -w /w alpine:3.22 sh -c '
             apk add --no-cache build-base nasm perl pkgconf git curl xz zlib-dev zlib-static linux-headers bash coreutils diffutils
             scripts/build-ffmpeg.sh out'
           sudo chown -R "$(id -u)" out
           file out/ffmpeg
+      - name: Build (Windows, static, cross-compiled)
+        if: matrix.cross
+        run: |
+          docker run --rm -e CROSS=${{ matrix.cross }} -v "$PWD:/w" -w /w ubuntu:24.04 sh -c '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+              build-essential mingw-w64 libz-mingw-w64-dev nasm perl pkgconf git curl ca-certificates xz-utils
+            scripts/build-ffmpeg.sh out'
+          sudo chown -R "$(id -u)" out
+          file out/ffmpeg.exe
+          # Must not depend on anything beyond Windows itself.
+          x86_64-w64-mingw32-objdump -p out/ffmpeg.exe 2>/dev/null | grep 'DLL Name' || objdump -p out/ffmpeg.exe | grep 'DLL Name'
       - name: Smoke test
+        if: ${{ !matrix.cross }}
         run: |
           out/ffmpeg -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libx264 -pix_fmt yuv420p -y t.mp4
           out/ffmpeg -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libvpx-vp9 -pix_fmt yuva420p -y t.webm
@@ -56,9 +71,10 @@ jobs:
         run: |
           set -eu
           mkdir dist
+          exe=${{ matrix.cross && '.exe' || '' }}
           for b in ffmpeg ffprobe; do
-            gzip -9 -n -c out/$b > dist/$b-${{ matrix.target }}.gz
-            if command -v sha256sum >/dev/null; then s=$(sha256sum out/$b | cut -d' ' -f1); else s=$(shasum -a 256 out/$b | cut -d' ' -f1); fi
+            gzip -9 -n -c out/$b$exe > dist/$b-${{ matrix.target }}.gz
+            if command -v sha256sum >/dev/null; then s=$(sha256sum out/$b$exe | cut -d' ' -f1); else s=$(shasum -a 256 out/$b$exe | cut -d' ' -f1); fi
             echo "$s" > dist/$b-${{ matrix.target }}.sha256
           done
           if [ "${{ matrix.target }}" = x86_64-unknown-linux-gnu ]; then tar -C out -cf dist/ffmpeg-sources.tar sources; fi
@@ -68,9 +84,35 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  smoke-windows:
+    name: FFmpeg smoke test (Windows)
+    needs: build
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-x86_64-pc-windows-msvc
+          path: dist
+      - name: Smoke test
+        run: |
+          set -eu
+          mkdir out
+          gzip -dc dist/ffmpeg-x86_64-pc-windows-msvc.gz > out/ffmpeg.exe
+          gzip -dc dist/ffprobe-x86_64-pc-windows-msvc.gz > out/ffprobe.exe
+          test "$(sha256sum out/ffmpeg.exe | cut -d' ' -f1)" = "$(cat dist/ffmpeg-x86_64-pc-windows-msvc.sha256)"
+          out/ffmpeg.exe -hide_banner -version | head -1
+          out/ffmpeg.exe -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libx264 -pix_fmt yuv420p -y t.mp4
+          out/ffmpeg.exe -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libvpx-vp9 -pix_fmt yuva420p -y t.webm
+          out/ffmpeg.exe -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -y t.mov
+          out/ffmpeg.exe -hide_banner -f lavfi -i sine=d=1 -af loudnorm=print_format=json -f null - 2>&1 | grep -q input_i
+          out/ffprobe.exe -v error -show_entries stream=codec_name -of csv=p=0 t.mp4 | grep -q h264
+
   release:
     if: startsWith(github.ref, 'refs/tags/ffmpeg-')
-    needs: build
+    needs: [build, smoke-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

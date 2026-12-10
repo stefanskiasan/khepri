@@ -66,6 +66,7 @@ const FORBIDDEN_FLAGS: &[&str] = &[
     "--disable-web-security",
     "--remote-debugging-port",
     "--remote-debugging-address",
+    "--remote-debugging-io-pipes",
     "--allow-file-access-from-files",
     "--ignore-certificate-errors",
     "--disable-site-isolation-trials",
@@ -285,10 +286,74 @@ fn spawn_with_pipe(mut cmd: Command) -> Result<(Child, Cdp, Receiver<Event>), La
     Ok((child, cdp, events))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn spawn_with_pipe(mut cmd: Command) -> Result<(Child, Cdp, Receiver<Event>), LaunchError> {
+    use std::os::windows::io::{AsRawHandle, OwnedHandle};
+
+    // Windows has no fd 3/4. Chrome instead adopts two inherited pipe handles
+    // named by --remote-debugging-io-pipes=<read>,<write> (the same mechanism
+    // ChromeDriver uses). Inherited handles keep their values in the child.
+    let (child_in, to_chrome) = std::io::pipe()?;
+    let (from_chrome, child_out) = std::io::pipe()?;
+    let child_in = OwnedHandle::from(child_in);
+    let child_out = OwnedHandle::from(child_out);
+    cmd.arg(format!(
+        "--remote-debugging-io-pipes={},{}",
+        child_in.as_raw_handle().addr(),
+        child_out.as_raw_handle().addr()
+    ));
+    let child = {
+        // Only one launch at a time may have inheritable pipe ends, or a
+        // concurrently started browser would inherit (and hold open) ours.
+        static SPAWN: Mutex<()> = Mutex::new(());
+        let _guard = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
+        win::set_inheritable(&child_in)?;
+        win::set_inheritable(&child_out)?;
+        cmd.spawn()?
+    };
+    // Close our copies of the child's ends so EOF is seen when Chrome exits.
+    drop((child_in, child_out));
+    let (cdp, events) = Cdp::start(from_chrome, to_chrome)?;
+    Ok((child, cdp, events))
+}
+
+/// The one Win32 call std has no safe wrapper for. This is the only unsafe
+/// code in Khepri (the crate lowers `unsafe_code` from forbid to deny for it).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win {
+    use std::os::windows::io::{AsRawHandle, OwnedHandle};
+
+    const HANDLE_FLAG_INHERIT: u32 = 0x1;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+
+    /// Lets child processes inherit `handle`.
+    pub fn set_inheritable(handle: &OwnedHandle) -> std::io::Result<()> {
+        // SAFETY: `handle` is a valid, open handle borrowed for the duration
+        // of the call; SetHandleInformation only changes its flags.
+        let ok = unsafe {
+            SetHandleInformation(
+                handle.as_raw_handle(),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            )
+        };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn spawn_with_pipe(_cmd: Command) -> Result<(Child, Cdp, Receiver<Event>), LaunchError> {
     Err(LaunchError::Unsupported(
-        "rendering on Windows is planned; the pipe transport is Unix-only for now",
+        "the browser pipe transport is not implemented for this platform",
     ))
 }
 

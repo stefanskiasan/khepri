@@ -219,15 +219,14 @@ pub fn concat(opts: &ConcatOptions) -> Result<ConcatReport, RenderError> {
     let list = work.join("list.ffconcat");
     let mut body = String::from("ffconcat version 1.0\n");
     for s in &segs {
-        let abs = s
-            .path
-            .canonicalize()
+        // absolute(), not canonicalize(): no \\?\ prefix on Windows.
+        let abs = std::path::absolute(&s.path)
             .map_err(|e| RenderError::Invalid(format!("{}: {e}", s.path.display())))?;
-        let _ = writeln!(
-            body,
-            "file '{}'",
-            abs.display().to_string().replace('\'', "'\\''")
-        );
+        let mut abs = abs.display().to_string();
+        if cfg!(windows) {
+            abs = abs.replace('\\', "/");
+        }
+        let _ = writeln!(body, "file '{}'", abs.replace('\'', "'\\''"));
     }
     std::fs::write(&list, body).map_err(|e| RenderError::Browser(e.to_string()))?;
     let video_tmp = work.join(format!("video.{ext}"));

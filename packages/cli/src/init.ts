@@ -89,6 +89,17 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-video';
 }
 
+
+/**
+ * The project's MCP config. `--no-install`: never fall back to whatever
+ * `khepri` is on the npm registry. On Windows, npx is a .cmd script that MCP
+ * clients can only start through cmd.exe.
+ */
+export function mcpJson(platform: string = process.platform): string {
+  const npx = ['npx', '--no-install', 'khepri', 'mcp'];
+  const server = platform === 'win32' ? { command: 'cmd', args: ['/c', ...npx] } : { command: npx[0], args: npx.slice(1) };
+  return JSON.stringify({ mcpServers: { khepri: server } }, null, 2) + '\n';
+}
 export async function init(args: string[]): Promise<number> {
   let dir: string | undefined;
   let template: Template = 'react';
@@ -122,10 +133,11 @@ export async function init(args: string[]): Promise<number> {
   mkdirSync(target, { recursive: true });
   copyTemplate(join(TEMPLATES, template), target, vars);
   const shared = join(TEMPLATES, '_shared');
-  const renames: Record<string, string> = { gitignore: '.gitignore', npmrc: '.npmrc', 'mcp.json': '.mcp.json' };
+  const renames: Record<string, string> = { gitignore: '.gitignore', npmrc: '.npmrc' };
   for (const f of readdirSync(shared)) {
     writeFileSync(join(target, renames[f] ?? f), readFileSync(join(shared, f), 'utf8').replace(/\{\{(\w+)\}\}/g, (m, k: string) => (vars as Record<string, string>)[k] ?? m));
   }
+  writeFileSync(join(target, '.mcp.json'), mcpJson());
   if (SKILL) cpSync(SKILL, join(target, '.claude', 'skills', 'khepri'), { recursive: true });
   writeFileSync(join(target, 'package.json'), packageJson(name, template));
 
@@ -133,8 +145,9 @@ export async function init(args: string[]): Promise<number> {
   console.error(`𓆣 created ${template} project in ${rel}`);
   if (install) {
     console.error('  installing dependencies (npm install, scripts disabled) …');
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const r = spawnSync(npm, ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: target, stdio: 'inherit' });
+    // npm is a .cmd script on Windows, which Node only runs through a shell (fixed arguments, nothing user-supplied).
+    const win = process.platform === 'win32';
+    const r = spawnSync(win ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: target, stdio: 'inherit', shell: win });
     if (r.status !== 0) {
       console.error('  npm install failed — run it yourself in the project folder.');
       return 1;

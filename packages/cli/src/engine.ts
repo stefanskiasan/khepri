@@ -31,6 +31,7 @@ export function engineTarget(platform = process.platform, arch = process.arch): 
     'darwin-x64': 'x86_64-apple-darwin',
     'linux-x64': 'x86_64-unknown-linux-gnu',
     'linux-arm64': 'aarch64-unknown-linux-gnu',
+    'win32-x64': 'x86_64-pc-windows-msvc',
   };
   return table[`${platform}-${arch}`];
 }
@@ -73,9 +74,8 @@ export async function ensureEngine(log: (m: string) => void = (m) => console.err
   const target = engineTarget();
   if (!target) {
     throw new Error(
-      `no prebuilt Khepri engine for ${process.platform}-${process.arch} yet` +
-        (process.platform === 'win32' ? ' (use WSL 2 on Windows for now)' : '') +
-        `. Build it from source (cargo build --release) and set KHEPRI_ENGINE.`,
+      `no prebuilt Khepri engine for ${process.platform}-${process.arch} yet. ` +
+        `Build it from source (cargo build --release) and set KHEPRI_ENGINE.`,
     );
   }
   const sums = checksums();
@@ -144,8 +144,9 @@ export async function ensureFfmpeg(log: (m: string) => void = (m) => console.err
   const sums = target ? pinned.checksums[target] : undefined;
   if (pinned.release && target && sums && process.env.KHEPRI_SYSTEM_FFMPEG !== '1') {
     const dir = join(cacheDir(), 'ffmpeg', pinned.release);
-    const ffmpeg = join(dir, 'ffmpeg');
-    const ffprobe = join(dir, 'ffprobe');
+    const exe = process.platform === 'win32' ? '.exe' : '';
+    const ffmpeg = join(dir, `ffmpeg${exe}`);
+    const ffprobe = join(dir, `ffprobe${exe}`);
     if (!existsSync(ffmpeg) || !existsSync(ffprobe)) {
       log(`𓆣 first run: downloading FFmpeg (${pinned.release}, ${target}, GPL — see the release for sources) …`);
       const base = `https://github.com/${REPO}/releases/download/${pinned.release}`;

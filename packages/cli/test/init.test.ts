@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { engineTarget } from '../src/engine.ts';
-import { init, packageSpec } from '../src/init.ts';
+import { init, mcpJson, packageSpec } from '../src/init.ts';
 
 test('every supported platform maps to a release target', () => {
   assert.equal(engineTarget('darwin', 'arm64'), 'aarch64-apple-darwin');
   assert.equal(engineTarget('linux', 'x64'), 'x86_64-unknown-linux-gnu');
-  assert.equal(engineTarget('win32', 'x64'), undefined);
+  assert.equal(engineTarget('win32', 'x64'), 'x86_64-pc-windows-msvc');
+  assert.equal(engineTarget('freebsd', 'x64'), undefined);
 });
 
 test('init creates a project that is ready for agents', async () => {
@@ -35,6 +36,11 @@ test('init creates a project that is ready for agents', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('MCP config starts npx through cmd.exe on Windows', () => {
+  assert.deepEqual(JSON.parse(mcpJson('linux')).mcpServers.khepri, { command: 'npx', args: ['--no-install', 'khepri', 'mcp'] });
+  assert.deepEqual(JSON.parse(mcpJson('win32')).mcpServers.khepri, { command: 'cmd', args: ['/c', 'npx', '--no-install', 'khepri', 'mcp'] });
 });
 
 test('package specs follow KHEPRI_PACKAGES', () => {
