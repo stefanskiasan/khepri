@@ -9,7 +9,8 @@
 # this script are published next to the binaries.
 #
 # Only what Khepri needs beyond FFmpeg's native codecs: libx264 (H.264) and
-# libvpx (VP9 with alpha). No network protocols, no devices, no autodetected
+# libvpx (VP9 with alpha). No network protocols, no capture devices (only the
+# lavfi test source), no autodetected
 # system libraries except zlib (PNG).
 set -eu
 
@@ -67,7 +68,7 @@ extra_ld=""
   --enable-static --disable-shared \
   --disable-autodetect --enable-zlib \
   --enable-libx264 --enable-libvpx \
-  --disable-network --disable-avdevice --disable-ffplay \
+  --disable-network --disable-indevs --enable-indev=lavfi --disable-outdevs --disable-ffplay \
   --disable-doc --disable-debug \
   && make -j"$JOBS")
 
