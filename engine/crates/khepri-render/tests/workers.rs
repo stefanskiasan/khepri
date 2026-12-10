@@ -85,6 +85,9 @@ fn render_pngs(
             motion_blur: None,
             segment: false,
             cache: None,
+            otio: None,
+            lut: None,
+            hdr: None,
         },
         |_, _| {},
     )?;
