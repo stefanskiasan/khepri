@@ -10,6 +10,7 @@ test('every supported platform maps to a release target', () => {
   assert.equal(engineTarget('darwin', 'arm64'), 'aarch64-apple-darwin');
   assert.equal(engineTarget('linux', 'x64'), 'x86_64-unknown-linux-gnu');
   assert.equal(engineTarget('win32', 'x64'), 'x86_64-pc-windows-msvc');
+  assert.equal(engineTarget('win32', 'arm64'), 'x86_64-pc-windows-msvc');
   assert.equal(engineTarget('freebsd', 'x64'), undefined);
 });
 

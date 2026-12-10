@@ -121,9 +121,17 @@ jobs:
           (cd app-react && npm run typecheck)
 
   e2e-windows:
-    name: End-to-end render (Windows, no WSL)
+    name: End-to-end render (${{ matrix.os }}, no WSL)
     needs: [engine, sdk]
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-11-arm: the x64 engine, browser and FFmpeg under x64 emulation
+        # (what users on ARM laptops get; there is no ARM64 Chrome for Testing).
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      KHEPRI_ENGINE_TARGET: x86_64-pc-windows-msvc
     defaults:
       run:
         shell: bash
@@ -132,12 +140,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-pc-windows-msvc
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
-      - run: engine/target/release/khepri.exe browser install
+      # Always the x64 engine (the one released for Windows), also on ARM.
+      - name: Build the x64 engine
+        run: |
+          cargo build --release --locked --manifest-path engine/Cargo.toml --target "$KHEPRI_ENGINE_TARGET"
+          echo "KHEPRI_ENGINE=$(cygpath -w "$PWD/engine/target/$KHEPRI_ENGINE_TARGET/release/khepri.exe")" >> "$GITHUB_ENV"
+      - run: '"$KHEPRI_ENGINE" browser install'
       - run: npm ci --ignore-scripts
+      - name: Show architecture
+        run: |
+          node -p "process.arch + ' node, engine ' + process.env.KHEPRI_ENGINE"
       # FFmpeg: Khepri's pinned Windows build, downloaded and verified by the CLI.
       - name: Verify determinism and render (vanilla, React + video + audio)
         run: |
@@ -154,7 +171,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/pack.ts --out "$RUNNER_TEMP/pk" --mode local
-          export KHEPRI_PACKAGES="$RUNNER_TEMP/pk" KHEPRI_ENGINE="$(cygpath -w "$PWD/engine/target/release/khepri.exe")"
+          export KHEPRI_PACKAGES="$RUNNER_TEMP/pk"
           v=$(node -p "require('./packages/cli/package.json').version")
           cd "$RUNNER_TEMP"
           for t in react html; do

@@ -32,6 +32,9 @@ export function engineTarget(platform = process.platform, arch = process.arch): 
     'linux-x64': 'x86_64-unknown-linux-gnu',
     'linux-arm64': 'aarch64-unknown-linux-gnu',
     'win32-x64': 'x86_64-pc-windows-msvc',
+    // Windows on ARM runs the x64 builds under Windows 11's x64 emulation:
+    // Chrome for Testing publishes no ARM64 Windows build of the browser.
+    'win32-arm64': 'x86_64-pc-windows-msvc',
   };
   return table[`${platform}-${arch}`];
 }
