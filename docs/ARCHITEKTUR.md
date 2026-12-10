@@ -9,13 +9,20 @@ Stand: 09.12.2026.
 
 ## 0. Rechtliche Leitplanken
 
-- **Codecs:** keine GPL-FFmpeg-Builds und kein fdk-aac im Paket. Wir nutzen System-FFmpeg oder LGPL-Builds, WebCodecs mit Mediabunny (MPL-2.0) und die Hardware-Encoder des Betriebssystems. Patentfragen zu H.264/HEVC/AAC dokumentieren wir offen.
+- **Codecs:** FFmpeg läuft als eigener Prozess und wird nicht gelinkt; das gepinnte statische Build (GPL) wird separat mit vollständigem Quellcode veröffentlicht. Kein fdk-aac. Patentfragen zu H.264/HEVC/AAC dokumentieren wir offen.
 
 ---
 
 ## 1. Ausgangslage
 
-Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programmatische Videos.
+Wer Videos aus Web-Code rendert, kämpft typischerweise mit denselben Problemen:
+
+- **Keine erzwungene Reproduzierbarkeit:** Uhren, Timer, Zufall und CSS-Animationen laufen auf Echtzeit; dasselbe Projekt ergibt auf zwei Rechnern unterschiedliche Bilder.
+- **Stille Fehler:** Fehlende Assets oder Timeouts erzeugen leere oder falsche Bilder statt eines Abbruchs.
+- **Schwache Sicherheit:** Browser-Sandbox abgeschaltet, Netzwerk beim Rendern offen, lokale Server ohne Token, Downloads ohne Hash-Prüfung, Telemetrie.
+- **Große, schwer prüfbare Abhängigkeitsbäume** und Lizenzbedingungen, die den Einsatz einschränken.
+
+Khepri setzt genau hier an.
 
 ---
 
@@ -113,6 +120,7 @@ Khepri ist ein eigenständiges Framework für reproduzierbare, sichere programma
 Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): Promise`.
 
 - **React:** Die Zeit kommt aus dem Kontext (`useTime()` / `useFrame()`). Hooks und npm-Ökosystem funktionieren normal.
+- **HTML:** `data-*`-Attribute **mit einem typisierten Manifest**. Animationen in GSAP, CSS und WAAPI werden pausiert und vorgespult.
 - **Vanilla/Canvas/Three:** `render(ctx, t)` wird explizit aufgerufen. Three bekommt einen fertigen `seek`-Hook statt nur eines Events.
 - **Lottie und Rive:** `goToAndStop` bzw. eine Zustandsmaschine, die deterministisch vorgespult wird.
 
@@ -165,6 +173,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 ### 3.7 Verteiltes Rendern (`@khepri-video/cloud`)
 
 - **Plan:** inhaltsadressiert. Der Schlüssel ergibt sich aus Code, Props, **Asset-Bytes**, Renderer-Version und Bildbereich.
+- **Inkrementeller Cache:** Nach einer kleinen Änderung werden nur betroffene Abschnitte neu gerendert; der Schlüssel ist der Inhalt, nicht der Pfad.
 - **Abschnitte:**
   - Bildbereiche werden nach gemessenen Kosten gewichtet und mit geschlossener GOP kodiert;
   - langsame Abschnitte werden **parallel ein zweites Mal gestartet**, das schnellere Ergebnis zählt;
@@ -185,6 +194,26 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 
 ---
 
+## 4. Was Khepri auszeichnet
+
+| Bereich | **Khepri** |
+|---|---|
+| Lizenz | **Apache 2.0**, keine Lizenzprüfung |
+| Autorenmodell | **React, HTML, Vanilla** (weitere Adapter möglich) |
+| Reproduzierbarkeit | **Virtuelle Uhr per CDP, auch in Web Workern; Wächter und Doppel-Render-Probe (`khepri verify`)** |
+| Fehlerverhalten | **Laut, mit Fundstelle** |
+| Aufnahmequalität | **Verlustfrei** |
+| Typisierte Props | **Standard Schema, auch für HTML** |
+| Mehrere Formate | **Responsive Kompositionen** |
+| Bewegungsunschärfe | **Ja, mit rationaler Zeit** |
+| Chrome-Sandbox | **Immer an oder Abbruch** |
+| Netzwerk beim Rendern | **Gesperrt, nur Dateien aus dem Bundle** |
+| Studio-Absicherung | **Loopback, Token, separater Origin** |
+| Verteilt | **Ein Protokoll, inkrementeller Cache, Kubernetes mit gehärteten Pods** |
+| Telemetrie | **Keine** |
+
+---
+
 ## 5. Fahrplan
 
 | Phase | Inhalt | Ergebnis |
@@ -196,6 +225,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** ✅ (09.12.2026; LUT und HDR-Auslieferung 10.12.2026) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** ✅ (10.12.2026; OTIO und Kubernetes-Treiber 10.12.2026; Lambda bewusst nicht, siehe cloud/README.md) | `khepri cloud render` (Kubernetes), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+| **M7: Veröffentlichung** ✅ (10.12.2026) | Öffentliches Repo, `npm create khepri`, Claude-Code-Plugin, vorgebaute Engines, gepinntes statisches FFmpeg (GPL, eigener Prozess), npm Trusted Publishing mit Provenance, signierte Build-Nachweise und SBOMs, Sicherheitsprüfungen in CI | Einfach installierbar (`npm create khepri`) |
 | **M8: Windows nativ** ✅ (10.12.2026, v0.3.0) | CDP-Pipe über vererbte Handles (`--remote-debugging-io-pipes`), Windows-Engine, FFmpeg per mingw-w64, Windows-Ende-zu-Ende-Test in CI | Windows x64 ohne WSL |
 | **M9: Web Worker** ✅ (10.12.2026) | Uhr in Dedicated Workern, Gleichschritt und Ruhepunkt pro Bild, feste Zustellreihenfolge, OffscreenCanvas, `?worker`-Importe | Rechenintensive Kompositionen |
 
