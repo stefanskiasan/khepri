@@ -1,0 +1,106 @@
+name: FFmpeg
+
+# Builds Khepri's pinned FFmpeg + ffprobe (scripts/build-ffmpeg.sh) for every
+# platform and publishes them, with their complete corresponding source, as
+# the GitHub release `ffmpeg-<version>-khepri<n>`. The CLI pins the SHA-256
+# of each binary (packages/cli/src/ffmpeg.json) and verifies before running.
+#
+# Run it by pushing a tag like `ffmpeg-9.1-khepri1`.
+
+on:
+  push:
+    tags: ['ffmpeg-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: FFmpeg (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkgconf nasm
+          MACOSX_DEPLOYMENT_TARGET=12.0 scripts/build-ffmpeg.sh out
+          otool -L out/ffmpeg
+      - name: Build (Linux, static musl)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w alpine:3.22 sh -c '
+            apk add --no-cache build-base nasm perl pkgconf git curl xz zlib-dev zlib-static linux-headers bash coreutils diffutils
+            scripts/build-ffmpeg.sh out'
+          sudo chown -R "$(id -u)" out
+          file out/ffmpeg
+      - name: Smoke test
+        run: |
+          out/ffmpeg -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libx264 -pix_fmt yuv420p -y t.mp4
+          out/ffmpeg -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v libvpx-vp9 -pix_fmt yuva420p -y t.webm
+          out/ffmpeg -hide_banner -f lavfi -i testsrc2=s=320x240:d=1 -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -y t.mov
+          out/ffmpeg -hide_banner -f lavfi -i sine=d=1 -af loudnorm=print_format=json -f null - 2>&1 | grep -q input_i
+          out/ffprobe -v error -show_entries stream=codec_name -of csv=p=0 t.mp4 | grep -q h264
+      - name: Package
+        run: |
+          set -eu
+          mkdir dist
+          for b in ffmpeg ffprobe; do
+            gzip -9 -n -c out/$b > dist/$b-${{ matrix.target }}.gz
+            if command -v sha256sum >/dev/null; then s=$(sha256sum out/$b | cut -d' ' -f1); else s=$(shasum -a 256 out/$b | cut -d' ' -f1); fi
+            echo "$s" > dist/$b-${{ matrix.target }}.sha256
+          done
+          if [ "${{ matrix.target }}" = x86_64-unknown-linux-gnu ]; then tar -C out -cf dist/ffmpeg-sources.tar sources; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/ffmpeg-')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ffmpeg-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          node -e '
+            const fs = require("fs"); const out = {};
+            for (const f of fs.readdirSync(".")) {
+              const m = f.match(/^(ffmpeg|ffprobe)-(.+)\.sha256$/);
+              if (m) (out[m[2]] ??= {})[m[1]] = fs.readFileSync(f, "utf8").trim();
+            }
+            fs.writeFileSync("ffmpeg-checksums.json", JSON.stringify(out, null, 2) + "\n");
+            console.log(out);'
+          rm -f *.sha256
+          sha256sum * > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Static FFmpeg + ffprobe used by Khepri (downloaded on first use and verified by SHA-256).
+
+          **License:** these binaries are GPL-2.0-or-later / GPL-3.0 (FFmpeg built with `--enable-gpl --enable-version3`, libx264, libvpx). Khepri itself stays Apache-2.0: it runs FFmpeg as a separate program and does not link it.
+          **Corresponding source:** `ffmpeg-sources.tar` contains the exact FFmpeg, x264 and libvpx sources and the build script (`scripts/build-ffmpeg.sh`).
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md --latest=false

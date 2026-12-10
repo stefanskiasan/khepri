@@ -84,7 +84,7 @@ export const TOOLS = [
 ] as const;
 
 async function runEngine(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const engine = await ready({ ffmpeg: args[0] === 'render' });
+  const engine = await ready();
   return new Promise((ok, fail) => {
     const child = spawn(engine, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';

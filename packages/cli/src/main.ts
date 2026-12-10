@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { bundleAny } from './bundle.ts';
-import { ensureEngine, ready, VERSION } from './engine.ts';
+import { ensureEngine, ensureFfmpeg, ready, VERSION } from './engine.ts';
 
 const HELP = `khepri — deterministic, secure-by-default programmatic video
 
@@ -32,7 +32,8 @@ Environment:
 
 async function runEngine(args: string[]): Promise<number> {
   const needsBrowser = !['browser', 'media-frame', 'concat', '--version', '-V'].includes(args[0] ?? '');
-  const engine = needsBrowser ? await ready({ ffmpeg: args[0] === 'render' }) : await ensureEngine();
+  const engine = needsBrowser ? await ready() : await ensureEngine();
+  if (!needsBrowser && args[0] !== 'browser') await ensureFfmpeg();
   const r = spawnSync(engine, args, { stdio: 'inherit' });
   if (r.error) throw r.error;
   return r.status ?? 1;

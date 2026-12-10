@@ -21,7 +21,12 @@ Software that Khepri downloads or uses but does not ship
 * chrome-headless-shell, downloaded on demand from Google's Chrome for Testing
   and verified by SHA-256. BSD-3-Clause and the licenses listed in its
   bundled ABOUT/LICENSE files.
-* FFmpeg, taken from the user's system (LGPL-2.1+ or GPL, depending on the
-  build). Khepri invokes it as a separate process and does not link it.
+* FFmpeg + ffprobe. By default Khepri downloads its own static build on first
+  use (GitHub release `ffmpeg-*` of this repository, verified by SHA-256),
+  built by scripts/build-ffmpeg.sh from FFmpeg, x264 and libvpx. That build is
+  licensed under the GPL (version 3, because of --enable-version3); its
+  complete corresponding source is published in the same release. Khepri runs
+  FFmpeg as a separate program and does not link it, so Khepri itself remains
+  Apache-2.0. A system FFmpeg can be used instead via KHEPRI_FFMPEG.
 * GSAP is an optional dependency of one example only and is installed by the
   user under GreenSock's Standard License; it is not part of Khepri.

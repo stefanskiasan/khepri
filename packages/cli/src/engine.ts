@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import PINNED_FFMPEG from './ffmpeg.json' with { type: 'json' };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXE = process.platform === 'win32' ? 'khepri.exe' : 'khepri';
@@ -110,24 +111,66 @@ export function ensureBrowser(engine: string): void {
   if (r.status !== 0) throw new Error('browser install failed (see above)');
 }
 
-/** FFmpeg comes from the system for now; fail early with a helpful message. */
-export function ensureFfmpeg(): void {
-  const bin = process.env.KHEPRI_FFMPEG ?? 'ffmpeg';
-  const r = spawnSync(bin, ['-version'], { stdio: 'ignore' });
-  if (r.status === 0) return;
+interface PinnedFfmpeg {
+  /** GitHub release tag that holds the binaries, e.g. "ffmpeg-9.1-khepri1". */
+  release: string | null;
+  checksums: Record<string, { ffmpeg: string; ffprobe: string }>;
+}
+
+async function download(url: string, expected: string, dest: string): Promise<void> {
+  const res = await fetch(url, { redirect: 'follow' });
+  if (!res.ok) throw new Error(`download failed: HTTP ${res.status} for ${url}`);
+  const binary = gunzipSync(new Uint8Array(await res.arrayBuffer()));
+  const actual = sha256(binary);
+  if (actual !== expected) throw new Error(`checksum mismatch for ${url}: expected ${expected}, got ${actual} — refusing to run it`);
+  mkdirSync(dirname(dest), { recursive: true });
+  const tmp = `${dest}.${process.pid}.tmp`;
+  writeFileSync(tmp, binary, { mode: 0o755 });
+  chmodSync(tmp, 0o755);
+  renameSync(tmp, dest);
+}
+
+const works = (bin: string) => spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0;
+
+/**
+ * FFmpeg + ffprobe: $KHEPRI_FFMPEG/$KHEPRI_FFPROBE, else Khepri's pinned static
+ * build (downloaded once, verified by SHA-256), else the system's. The choice
+ * is exported via the environment, so the engine (a child process) uses it.
+ */
+export async function ensureFfmpeg(log: (m: string) => void = (m) => console.error(m)): Promise<void> {
+  if (process.env.KHEPRI_FFMPEG) return;
+  const pinned = PINNED_FFMPEG as PinnedFfmpeg;
+  const target = engineTarget();
+  const sums = target ? pinned.checksums[target] : undefined;
+  if (pinned.release && target && sums && process.env.KHEPRI_SYSTEM_FFMPEG !== '1') {
+    const dir = join(cacheDir(), 'ffmpeg', pinned.release);
+    const ffmpeg = join(dir, 'ffmpeg');
+    const ffprobe = join(dir, 'ffprobe');
+    if (!existsSync(ffmpeg) || !existsSync(ffprobe)) {
+      log(`𓆣 first run: downloading FFmpeg (${pinned.release}, ${target}, GPL — see the release for sources) …`);
+      const base = `https://github.com/${REPO}/releases/download/${pinned.release}`;
+      await download(`${base}/ffmpeg-${target}.gz`, sums.ffmpeg, ffmpeg);
+      await download(`${base}/ffprobe-${target}.gz`, sums.ffprobe, ffprobe);
+      log('  ✓ verified');
+    }
+    process.env.KHEPRI_FFMPEG = ffmpeg;
+    process.env.KHEPRI_FFPROBE = ffprobe;
+    return;
+  }
+  if (works('ffmpeg')) return;
   const hint =
     process.platform === 'darwin'
       ? 'brew install ffmpeg'
       : process.platform === 'win32'
         ? 'winget install ffmpeg'
-        : 'sudo apt install ffmpeg   (or your distribution\'s package)';
+        : "sudo apt install ffmpeg   (or your distribution's package)";
   throw new Error(`FFmpeg was not found. Install it with:\n    ${hint}\n  or point KHEPRI_FFMPEG at an ffmpeg binary.`);
 }
 
-/** Everything a render needs: engine + browser (+ FFmpeg when encoding). */
-export async function ready(opts: { ffmpeg?: boolean } = {}): Promise<string> {
+/** Everything the engine needs: itself, the browser and FFmpeg (encoding, video decoding). */
+export async function ready(): Promise<string> {
   const engine = await ensureEngine();
   ensureBrowser(engine);
-  if (opts.ffmpeg) ensureFfmpeg();
+  await ensureFfmpeg();
   return engine;
 }
