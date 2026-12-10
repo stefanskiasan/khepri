@@ -18,6 +18,9 @@ the unrelated `khepri` package from npm):
 }
 ```
 
+On Windows, `npx` is a `.cmd` script that MCP clients start through cmd.exe,
+so `npm create khepri` writes `"command": "cmd", "args": ["/c", "npx", "--no-install", "khepri", "mcp"]` instead.
+
 **Everywhere in Claude Code:** `/plugin marketplace add stefanskiasan/khepri`,
 then `/plugin install khepri@khepri` (skill + MCP server).
 

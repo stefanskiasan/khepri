@@ -25,7 +25,7 @@ name `khepri` belongs to an unrelated package. Outside a project use
 The template already contains `.mcp.json` (the `khepri` MCP server),
 `AGENTS.md` and this skill. Only Node ≥ 22.18 is required: the engine, the
 headless browser and FFmpeg download and verify themselves on first use
-(macOS, Linux; Windows via WSL 2).
+(macOS, Linux, Windows x64).
 
 ## 2. The loop: write → look → check → render
 

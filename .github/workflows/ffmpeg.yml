@@ -54,11 +54,16 @@ jobs:
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
               build-essential mingw-w64 libz-mingw-w64-dev nasm perl pkgconf git curl ca-certificates xz-utils
-            scripts/build-ffmpeg.sh out'
+            scripts/build-ffmpeg.sh out
+            # Must depend on nothing beyond Windows itself (no MinGW runtime DLLs).
+            for f in out/ffmpeg.exe out/ffprobe.exe; do
+              dlls=$(x86_64-w64-mingw32-objdump -p $f | sed -n "s/.*DLL Name: //p" | tr A-Z a-z | sort -u)
+              echo "$f imports:" $dlls
+              bad=$(echo "$dlls" | grep -vE "^(kernel32|user32|gdi32|advapi32|ole32|oleaut32|shell32|shlwapi|ws2_32|bcrypt|psapi|secur32|crypt32|ntdll|msvcrt|ucrtbase|api-ms-win-.*)\.dll$" || true)
+              [ -z "$bad" ] || { echo "unexpected DLL dependencies: $bad"; exit 1; }
+            done'
           sudo chown -R "$(id -u)" out
           file out/ffmpeg.exe
-          # Must not depend on anything beyond Windows itself.
-          x86_64-w64-mingw32-objdump -p out/ffmpeg.exe 2>/dev/null | grep 'DLL Name' || objdump -p out/ffmpeg.exe | grep 'DLL Name'
       - name: Smoke test
         if: ${{ !matrix.cross }}
         run: |
