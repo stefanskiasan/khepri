@@ -40,13 +40,28 @@
   --crf 18                      # H.264 quality (lower is better)
   --loudness -14|-23|off        # audio normalisation (LUFS)
   -j 4                          # parallel pages; --chunks 4 = parallel browsers
-  --cache .khepri-cache         # reuse identical segments</code></pre>
+  --cache .khepri-cache         # reuse identical segments
+  --lut looks/teal.cube         # 3D LUT on every frame
+  --hdr pq|hlg                  # BT.2020 10-bit HDR delivery (SDR content)
+  --otio                        # also write an editable OpenTimelineIO timeline</code></pre>
 
     <h2 id="formats">Formats</h2>
     <div class="table-wrap"><table><thead><tr><th scope="col">Format</th><th scope="col">Use it for</th></tr></thead><tbody><tr><td>H.264 MP4 (BT.709, AAC)</td><td>the web, social platforms, everything</td></tr><tr><td>ProRes 4444 <code>.mov</code> with alpha</td><td>video editors</td></tr><tr><td>VP9 <code>.webm</code> with alpha</td><td>transparent video on the web</td></tr><tr><td>GIF</td><td>READMEs and chat</td></tr><tr><td>PNG sequence + <code>audio.wav</code></td><td>compositing pipelines</td></tr></tbody></table></div>
 <pre><code>npx khepri render src/video.tsx -o out/clip.mov --transparent --motion-blur 8   # ProRes 4444 with alpha
 npx khepri render src/video.tsx -o out/clip.mp4 --size all                     # 16:9, 9:16 and 1:1</code></pre>
     <p>Audio from video and audio elements is mixed offline and normalised to −14 LUFS by default (two-pass EBU R128).</p>
+
+    <h2 id="color">Color: LUTs and HDR delivery</h2>
+    <p><code>--lut file.cube</code> applies an Adobe/Resolve 3D LUT (size 2–65, at most 32 MiB). The engine parses and validates the file itself and interpolates tetrahedrally; the path never reaches an FFmpeg filter, so a LUT cannot inject filter options.</p>
+    <p><code>--hdr pq</code> or <code>--hdr hlg</code> writes a correctly tagged BT.2020, 10-bit file. Honest scope: the browser draws 8-bit sRGB, so this is <strong>SDR content in an HDR container</strong> (ITU-R BT.2408: SDR white at 203 cd/m² for PQ, 75 % for HLG) — right for placing graphics next to HDR footage, not brighter than white. <code>.mov</code> → ProRes 4444 (alpha works), <code>.webm</code> → VP9 profile 2, <code>.mp4</code> → H.264 High 10. With both options the LUT runs first.</p>
+
+    <h2 id="otio">Editable timeline (OpenTimelineIO)</h2>
+    <p><code>--otio</code> writes <code>&lt;output&gt;.otio</code> next to the video for DaVinci Resolve, Premiere (via adapters) and the OTIO tools: the rendered file on a video track, every audio clip on audio tracks, named sequences (<code>&lt;Sequence name="Intro"&gt;</code>, <code>data-name</code> in HTML) as markers and captions as clip markers. Times are exact frame counts, paths are relative, and audio sources are copied to <code>&lt;file&gt;.otio.media/</code>.</p>
+
+    <h2 id="cloud">Rendering on Kubernetes</h2>
+    <p><code>khepri cloud render</code> splits the video into segments, renders each in its own short-lived pod and joins them locally — using only <code>kubectl</code> with your own credentials (no stored secrets, no shared storage).</p>
+<pre><code>npx khepri cloud render src/video.tsx --image &lt;registry&gt;/khepri-worker@sha256:… --chunks 8 -o out.mp4</code></pre>
+    <p>Pods run as non-root with a read-only root filesystem, no capabilities, no privilege escalation, no service-account token, a deny-all NetworkPolicy and a seccomp profile that adds only what Chrome's sandbox needs. Chrome's sandbox always stays on — which is why AWS Lambda is not supported. Setup (image, seccomp and AppArmor profiles, RBAC): <a href="https://github.com/stefanskiasan/khepri/blob/main/cloud/README.md">cloud/README.md</a>.</p>
 
     <h2 id="check">khepri check</h2>
     <p>Draws sampled frames and measures the rendered layout: text partly outside the frame, text clipped by an <code>overflow: hidden</code> parent, text too small to read and, for 9:16, text under typical TikTok, Reels and Shorts UI. Fully visible text that is cut off is an error; text that is moving or fading is reported as a warning, because it is usually a transition.</p>
