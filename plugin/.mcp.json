@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "khepri": {
+      "command": "npx",
+      "args": ["-y", "--package=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz", "khepri", "mcp"]
+    }
+  }
+}

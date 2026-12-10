@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@khepri/core": "0.0.1",
-    "@khepri/fonts": "0.0.1",
-    "@khepri/react": "0.0.1",
+    "@khepri/core": "0.1.0",
+    "@khepri/fonts": "0.1.0",
+    "@khepri/react": "0.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"

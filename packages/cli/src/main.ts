@@ -9,11 +9,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { bundleAny, engineBinary } from './bundle.ts';
+import { bundleAny } from './bundle.ts';
+import { ensureEngine, ready, VERSION } from './engine.ts';
 
 const HELP = `khepri — deterministic, secure-by-default programmatic video
 
 USAGE:
+  khepri init [dir] [--template react|html|vanilla]   new project, ready for AI agents
   khepri render <entry.ts|.tsx|.html|bundle-dir> [-o out.mp4] [-j N] [--props JSON] [--frames A-B] [--crf N] [-v]
   khepri verify <entry.ts|bundle-dir> [--samples N] [--save-diffs DIR] [--props JSON]
   khepri check  <entry|bundle-dir> [--size S] [--json] [--strict]   layout lint (overflow, clipping, tiny text, safe areas)
@@ -24,11 +26,14 @@ USAGE:
   khepri browser install|path
 
 Environment:
-  KHEPRI_ENGINE   path to the khepri engine binary
+  KHEPRI_ENGINE   path to the khepri engine binary (otherwise downloaded and verified on first use)
+  KHEPRI_FFMPEG   path to ffmpeg (otherwise taken from PATH)
 `;
 
-function runEngine(args: string[]): number {
-  const r = spawnSync(engineBinary(), args, { stdio: 'inherit' });
+async function runEngine(args: string[]): Promise<number> {
+  const needsBrowser = !['browser', 'media-frame', 'concat', '--version', '-V'].includes(args[0] ?? '');
+  const engine = needsBrowser ? await ready({ ffmpeg: args[0] === 'render' }) : await ensureEngine();
+  const r = spawnSync(engine, args, { stdio: 'inherit' });
   if (r.error) throw r.error;
   return r.status ?? 1;
 }
@@ -42,6 +47,14 @@ async function main(argv: string[]): Promise<number> {
     case 'help':
       process.stdout.write(HELP);
       return 0;
+    case '-V':
+    case '--version':
+      process.stdout.write(`khepri ${VERSION}\n`);
+      return 0;
+    case 'init': {
+      const { init } = await import('./init.ts');
+      return init(rest);
+    }
     case 'render':
     case 'verify':
     case 'check':
@@ -49,11 +62,11 @@ async function main(argv: string[]): Promise<number> {
       const [entry, ...pass] = rest;
       if (!entry) throw new Error(`${cmd} needs an entry file or bundle directory`);
       const abs = resolve(entry);
-      if (existsSync(abs) && statSync(abs).isDirectory()) return runEngine([cmd, abs, ...pass]);
+      if (existsSync(abs) && statSync(abs).isDirectory()) return await runEngine([cmd, abs, ...pass]);
       const dir = mkdtempSync(join(tmpdir(), 'khepri-bundle-'));
       try {
         await bundleAny(abs, dir);
-        return runEngine([cmd, dir, ...pass]);
+        return await runEngine([cmd, dir, ...pass]);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -69,21 +82,21 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'mcp': {
       const { serveMcp } = await import('./mcp.ts');
-      await serveMcp('0.0.1');
+      await serveMcp(VERSION);
       return 0;
     }
     case 'studio': {
       const entry = rest[0];
       if (!entry) throw new Error('usage: khepri studio <entry.ts|.tsx|.html> [--open]');
       const { startStudio } = await import('./studio.ts');
-      const studio = await startStudio({ entry, bundle: (e, o) => bundleAny(e, o, true), engine: engineBinary() });
+      const studio = await startStudio({ entry, bundle: (e, o) => bundleAny(e, o, true), engine: await ready() });
       console.error(`𓆣 Khepri Studio → ${studio.url}\n   (local only; the link contains an access token — don't share it)`);
       if (rest.includes('--open')) spawnSync(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [studio.url]);
       await new Promise<void>((done) => process.once('SIGINT', () => void studio.close().then(done)));
       return 0;
     }
     default:
-      return runEngine(argv);
+      return await runEngine(argv);
   }
 }
 

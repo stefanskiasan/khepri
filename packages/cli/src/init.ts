@@ -1,0 +1,153 @@
+/**
+ * `khepri init [dir] [--template react|html|vanilla] [--no-install]` —
+ * a new video project that is ready for humans (studio, render scripts) and
+ * for AI agents (AGENTS.md, the Khepri skill and the MCP server config).
+ */
+
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REPO, VERSION } from './engine.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const TEMPLATES = resolve(HERE, '..', 'templates');
+const SKILL = [join(HERE, 'skill'), resolve(HERE, '../../../plugin/skills/khepri')].find((d) => existsSync(join(d, 'SKILL.md')));
+
+type Template = 'react' | 'html' | 'vanilla';
+const ENTRY: Record<Template, string> = { react: 'src/video.tsx', html: 'index.html', vanilla: 'src/video.ts' };
+
+/** Third-party versions the templates are tested with. */
+const THIRD_PARTY = {
+  react: '19.3.1',
+  'react-dom': '19.3.1',
+  zod: '4.6.7',
+  typescript: '7.0.2',
+  '@types/react': '19.3.3',
+  '@types/react-dom': '19.3.0',
+} as const;
+
+/** Where @khepri/* packages come from: local tarballs, GitHub releases, or npm. */
+export function packageSpec(name: string): string {
+  const short = name.replace(/^@khepri\//, '');
+  const file = `khepri-${short}-${VERSION}.tgz`;
+  if (process.env.KHEPRI_PACKAGES) return `file:${resolve(process.env.KHEPRI_PACKAGES, file)}`;
+  const dist = join(HERE, 'distribution.json');
+  const source = existsSync(dist) ? (JSON.parse(readFileSync(dist, 'utf8')) as { packages?: string }).packages : undefined;
+  if (source === 'github') return `https://github.com/${REPO}/releases/download/v${VERSION}/${file}`;
+  return VERSION;
+}
+
+function packageJson(name: string, template: Template): string {
+  const entry = ENTRY[template];
+  const khepri = (names: string[]) => Object.fromEntries(names.map((n) => [n, packageSpec(n)]));
+  const pick = (names: (keyof typeof THIRD_PARTY)[]) => Object.fromEntries(names.map((n) => [n, THIRD_PARTY[n]]));
+  const deps: Record<Template, Record<string, string>> = {
+    react: { ...khepri(['@khepri/core', '@khepri/fonts', '@khepri/react']), ...pick(['react', 'react-dom', 'zod']) },
+    vanilla: { ...khepri(['@khepri/core', '@khepri/fonts', '@khepri/vanilla']), ...pick(['zod']) },
+    html: {},
+  };
+  const dev: Record<Template, Record<string, string>> = {
+    react: { ...khepri(['@khepri/cli']), ...pick(['typescript', '@types/react', '@types/react-dom']) },
+    vanilla: { ...khepri(['@khepri/cli']), ...pick(['typescript']) },
+    html: khepri(['@khepri/cli']),
+  };
+  const pkg = {
+    name,
+    version: '0.0.0',
+    private: true,
+    type: 'module',
+    scripts: {
+      studio: `khepri studio ${entry} --open`,
+      render: `khepri render ${entry} -o out/video.mp4`,
+      check: `khepri check ${entry}`,
+      verify: `khepri verify ${entry}`,
+      ...(template === 'html' ? {} : { typecheck: 'tsc --noEmit' }),
+    },
+    ...(Object.keys(deps[template]).length ? { dependencies: deps[template] } : {}),
+    devDependencies: dev[template],
+  };
+  return `${JSON.stringify(pkg, null, 2)}\n`;
+}
+
+function copyTemplate(from: string, to: string, vars: Record<string, string>): void {
+  for (const name of readdirSync(from)) {
+    const src = join(from, name);
+    const dest = join(to, name);
+    if (statSync(src).isDirectory()) {
+      mkdirSync(dest, { recursive: true });
+      copyTemplate(src, dest, vars);
+    } else if (/\.(woff2?|ttf|png|jpe?g|mp4|m4a|mp3|wav)$/i.test(name)) {
+      cpSync(src, dest);
+    } else {
+      writeFileSync(dest, readFileSync(src, 'utf8').replace(/\{\{(\w+)\}\}/g, (m, k: string) => vars[k] ?? m));
+    }
+  }
+}
+
+function slug(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-video';
+}
+
+export async function init(args: string[]): Promise<number> {
+  let dir: string | undefined;
+  let template: Template = 'react';
+  let install = true;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--template' || a === '-t') {
+      const t = args[++i];
+      if (t !== 'react' && t !== 'html' && t !== 'vanilla') throw new Error('--template must be react, html or vanilla');
+      template = t;
+    } else if (a.startsWith('--template=')) {
+      args.splice(i + 1, 0, a.slice('--template='.length));
+      args[i] = '--template';
+      i--;
+    } else if (a === '--no-install') {
+      install = false;
+    } else if (a.startsWith('-')) {
+      throw new Error(`unknown option ${a}`);
+    } else if (!dir) {
+      dir = a;
+    } else {
+      throw new Error(`unexpected argument ${a}`);
+    }
+  }
+  const target = resolve(dir ?? 'my-video');
+  if (existsSync(target) && readdirSync(target).length > 0) throw new Error(`${target} exists and is not empty`);
+  const name = slug(basename(target));
+  const title = basename(target).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40) || 'Hello Khepri';
+  const vars = { ID: name, TITLE: title, ENTRY: ENTRY[template] };
+
+  mkdirSync(target, { recursive: true });
+  copyTemplate(join(TEMPLATES, template), target, vars);
+  const shared = join(TEMPLATES, '_shared');
+  const renames: Record<string, string> = { gitignore: '.gitignore', npmrc: '.npmrc', 'mcp.json': '.mcp.json' };
+  for (const f of readdirSync(shared)) {
+    writeFileSync(join(target, renames[f] ?? f), readFileSync(join(shared, f), 'utf8').replace(/\{\{(\w+)\}\}/g, (m, k: string) => (vars as Record<string, string>)[k] ?? m));
+  }
+  if (SKILL) cpSync(SKILL, join(target, '.claude', 'skills', 'khepri'), { recursive: true });
+  writeFileSync(join(target, 'package.json'), packageJson(name, template));
+
+  const rel = relative(process.cwd(), target) || '.';
+  console.error(`𓆣 created ${template} project in ${rel}`);
+  if (install) {
+    console.error('  installing dependencies (npm install, scripts disabled) …');
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const r = spawnSync(npm, ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: target, stdio: 'inherit' });
+    if (r.status !== 0) {
+      console.error('  npm install failed — run it yourself in the project folder.');
+      return 1;
+    }
+  }
+  console.error(`
+Next steps:
+  cd ${rel}
+${install ? '' : '  npm install\n'}  npm run studio      live preview
+  npm run render      → out/video.mp4
+
+AI agents: open the folder in Claude Code (or any MCP client). The Khepri
+skill and MCP server are already configured — just describe the video.
+`);
+  return 0;
+}

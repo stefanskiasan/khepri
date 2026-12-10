@@ -4,36 +4,73 @@
 
 > *Khepri* — the Egyptian scarab god who rolls the sun across the sky, frame by frame.
 
-Khepri turns code into video. Write compositions in **React, HTML/GSAP, vanilla
-JS/Canvas, Lottie, Rive or Three.js**; Khepri renders them frame-exactly through
-a small, auditable **Rust engine**.
+Khepri turns code into video. Write compositions in **React, plain HTML/CSS
+(+ GSAP) or vanilla TypeScript/Canvas**; Khepri renders them frame-exactly
+through a small, auditable **Rust engine** — and AI agents can drive it.
 
-> ⚠️ **Status: M6 — scale & AI.** Segment protocol + `concat`, `--chunks`,
-> content-addressed cache, `khepri check` (layout lint), MCP server for agents.
-> Also: M5 — pro features. Alpha formats (ProRes 4444, VP9), GIF, PNG
-> sequences, linear-light motion blur, responsive sizes, captions, transitions,
-> studio & player. Plus everything from M3: Vanilla, **React** and **plain HTML + GSAP**
-> compositions; frame-exact video (engine-decoded); audio mixed offline with
-> two-pass EBU R128 loudness. Enforced determinism, parallel rendering
-> (bit-identical incl. audio) and `khepri verify`. macOS/Linux.
-> See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
+> **Status: 0.1 (alpha).** macOS and Linux (Windows via WSL 2). APIs may still
+> change. See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
 
 ## Quick start
+
+Requirements: Node ≥ 22.18 and FFmpeg (`brew install ffmpeg` / `apt install ffmpeg`).
+
+```sh
+npx -y --package=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz khepri init my-video
+cd my-video
+npm run studio     # live preview: scrub, edit props, hot reload
+npm run render     # → out/video.mp4
+```
+
+The engine and a pinned headless browser download on first use and are
+verified by SHA-256 before they run. Templates: `--template react` (default),
+`html`, `vanilla`.
+
+> Khepri is not on npm yet. The unscoped npm package `khepri` is an
+> **unrelated** project — always use the command above (or, inside a project,
+> `npm run …` / `npx khepri …`, which use the project's own CLI).
+
+## Make videos with Claude Code (or any MCP client)
+
+Every new project already contains the Khepri skill, `AGENTS.md` and an
+`.mcp.json`. Open the folder in Claude Code and describe the video. Claude
+writes the composition, **looks at rendered frames**, fixes layout issues
+found by `khepri check` and renders the file.
+
+To have Khepri available in every project, install the plugin:
+
+```
+/plugin marketplace add stefanskiasan/khepri
+/plugin install khepri@khepri
+```
+
+MCP tools: `khepri_frame` (a frame as an image), `khepri_check` (layout lint,
+incl. TikTok/Reels safe areas), `khepri_render`, `khepri_verify`,
+`khepri_info` — confined to the project folder. See [docs/MCP.md](docs/MCP.md).
+
+## Rendering
+
+```sh
+npx khepri render src/video.tsx -o out/video.mp4 --props '{"title":"Hi"}'
+npx khepri render src/video.tsx -o out/clip.mov --transparent --motion-blur 8   # ProRes 4444 with alpha
+npx khepri render src/video.tsx -o out/clip.mp4 --size all                     # 16:9, 9:16 and 1:1
+npx khepri check  src/video.tsx --size 9:16                                    # layout lint
+npx khepri verify src/video.tsx                                                # proves pixel-identical re-renders
+```
+
+Formats: H.264 MP4 · ProRes 4444 (alpha) · VP9 WebM (alpha) · GIF · PNG
+sequence. Audio is mixed offline and normalised to −14 LUFS.
+
+## Developing Khepri
 
 ```sh
 npm ci
 cargo build --release --manifest-path engine/Cargo.toml
-engine/target/release/khepri browser install     # pinned + SHA-256 verified
 npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
-npm run khepri -- verify examples/hello/video.ts   # proves pixel-identical re-renders
 npm run khepri -- render examples/react/video.tsx -o react.mp4      # React + video + music
 npm run khepri -- render examples/html-gsap/index.html -o html.mp4  # plain HTML + GSAP
-npm run khepri -- studio examples/react/video.tsx --open             # live preview & scrubbing
-npm run khepri -- render examples/lower-third/video.ts -o lt.mov --transparent --motion-blur 8 --size all
+npm run khepri -- studio examples/react/video.tsx --open
 npm run khepri -- render examples/react/video.tsx -o fast.mp4 --chunks 4 --cache .khepri-cache
-npm run khepri -- check examples/lower-third/video.ts --size 9:16      # layout lint
-npm run khepri -- mcp                                                 # MCP server for AI agents (docs/MCP.md)
-npm run khepri -- render examples/hello/video.ts --props '{"title":"Guten Morgen","subtitle":"…","accent":"#ff5500"}'
 ```
 
 ```ts
@@ -64,7 +101,7 @@ mount(hello, {
 
 ## Why another video framework?
 
-|                         | Khepri (goal)                                         |
+|                         | Khepri (design goals; see the roadmap for what ships today) |
 |-------------------------|-------------------------------------------------------|
 | License                 | Apache-2.0. No seats, no headcount rules, no telemetry |
 | Authoring               | React, HTML/GSAP, vanilla, Lottie, Rive, Three — one core |

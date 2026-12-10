@@ -13,7 +13,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { bundleAny, engineBinary } from './bundle.ts';
+import { bundleAny } from './bundle.ts';
+import { ready } from './engine.ts';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -82,9 +83,10 @@ export const TOOLS = [
   },
 ] as const;
 
-function runEngine(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+async function runEngine(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const engine = await ready({ ffmpeg: args[0] === 'render' });
   return new Promise((ok, fail) => {
-    const child = spawn(engineBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(engine, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => (stdout += c));

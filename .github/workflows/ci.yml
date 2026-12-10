@@ -91,3 +91,15 @@ jobs:
           lufs=$(ffmpeg -hide_banner -i react.mp4 -af ebur128 -f null - 2>&1 | grep -E '^\s+I:' | tail -1 | awk '{print $2}')
           echo "integrated loudness: $lufs LUFS"
           awk -v l="$lufs" 'BEGIN { exit !(l > -15 && l < -13) }'
+      - name: New-user flow (pack → init → render → check, all templates)
+        run: |
+          set -euo pipefail
+          node scripts/pack.ts --out "$RUNNER_TEMP/pk" --mode local
+          export KHEPRI_PACKAGES="$RUNNER_TEMP/pk" KHEPRI_ENGINE="$PWD/engine/target/release/khepri"
+          cd "$RUNNER_TEMP"
+          for t in react html vanilla; do
+            npx --yes --package="$RUNNER_TEMP/pk/khepri-cli-$(node -p "require('$GITHUB_WORKSPACE/packages/cli/package.json').version").tgz" -- khepri init "app-$t" --template "$t"
+            (cd "app-$t" && npm run render && npm run check && test -s out/video.mp4)
+            test -f "app-$t/.claude/skills/khepri/SKILL.md" && test -f "app-$t/.mcp.json"
+          done
+          (cd app-react && npm run typecheck)

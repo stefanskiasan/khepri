@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "khepri": { "command": "npx", "args": ["--no-install", "khepri", "mcp"] }
+  }
+}

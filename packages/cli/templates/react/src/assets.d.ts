@@ -1,0 +1,12 @@
+declare module '*.mp4' { const url: string; export default url; }
+declare module '*.webm' { const url: string; export default url; }
+declare module '*.mov' { const url: string; export default url; }
+declare module '*.mp3' { const url: string; export default url; }
+declare module '*.m4a' { const url: string; export default url; }
+declare module '*.wav' { const url: string; export default url; }
+declare module '*.png' { const url: string; export default url; }
+declare module '*.jpg' { const url: string; export default url; }
+declare module '*.svg' { const url: string; export default url; }
+declare module '*.woff2' { const url: string; export default url; }
+declare module '*.srt' { const text: string; export default text; }
+declare module '*.vtt' { const text: string; export default text; }

@@ -1,6 +1,6 @@
 {
   "name": "@khepri/react",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Write Khepri compositions as React components",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,8 +9,8 @@
   },
   "files": ["src"],
   "dependencies": {
-    "@khepri/core": "0.0.1",
-    "@khepri/vanilla": "0.0.1"
+    "@khepri/core": "0.1.0",
+    "@khepri/vanilla": "0.1.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",

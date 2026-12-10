@@ -1,0 +1,33 @@
+/* CSS animations follow film time automatically — no JavaScript needed.
+   Fonts are embedded (no CDNs: rendering is offline and must look the same everywhere). */
+@font-face { font-family: 'Inter'; src: url('fonts/InterVariable.woff2') format('woff2'); font-weight: 100 900; }
+html, body { margin: 0; }
+.stage {
+  position: relative; overflow: hidden;
+  font-family: 'Inter', sans-serif; color: #fff;
+  background: radial-gradient(circle at 30% 20%, #3b2a7a, #0c0820);
+  display: grid; place-content: center; text-align: center;
+}
+.glow {
+  position: absolute; width: 900px; height: 900px; left: 50%; top: 50%;
+  margin: -450px 0 0 -450px; border-radius: 50%;
+  background: radial-gradient(circle, #ffb00055, transparent 60%);
+  animation: breathe 5s ease-in-out both;
+}
+.title {
+  margin: 0; font-size: 150px; font-weight: 800; letter-spacing: -4px;
+  animation: pop 0.9s cubic-bezier(.2, 1.4, .4, 1) 0.3s both;
+}
+.subtitle {
+  margin: 24px 0 0; font-size: 48px; opacity: .8;
+  animation: rise 0.7s ease-out 0.8s both;
+}
+.badge {
+  position: absolute; left: 50%; bottom: 120px; translate: -50% 0;
+  padding: 16px 32px; border-radius: 999px; background: #ffb000; color: #1a1030;
+  font-size: 36px; font-weight: 700;
+  animation: rise 0.6s ease-out 2.5s both; /* delay matches data-start */
+}
+@keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(40px); } to { opacity: .9; transform: none; } }
+@keyframes breathe { 0% { scale: .6; opacity: 0; } 50% { opacity: 1; } 100% { scale: 1.2; opacity: .6; } }

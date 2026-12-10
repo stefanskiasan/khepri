@@ -1,0 +1,15 @@
+{
+  "name": "khepri",
+  "owner": { "name": "The Khepri Authors" },
+  "metadata": { "description": "Khepri — deterministic, secure-by-default programmatic video" },
+  "plugins": [
+    {
+      "name": "khepri",
+      "source": "./plugin",
+      "description": "Make videos with code: the Khepri skill (React/HTML/TypeScript compositions, the look → check → render loop) and the Khepri MCP server, which lets Claude see frames, lint layouts and render MP4/MOV/WebM/GIF.",
+      "version": "0.1.0",
+      "license": "Apache-2.0",
+      "keywords": ["video", "motion-graphics", "rendering", "react", "mcp"]
+    }
+  ]
+}

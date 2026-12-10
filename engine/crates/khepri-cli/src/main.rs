@@ -295,6 +295,11 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
             other => return Err(other.unexpected()),
         }
     }
+    // `-o out/video.mp4` should just work: create the output's folder.
+    if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
     let frames = common.frames.clone();
     let size_all = common.size.as_deref() == Some("all");
     if size_all {

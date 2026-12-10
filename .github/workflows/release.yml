@@ -1,0 +1,97 @@
+name: Release
+
+# Push a tag `vX.Y.Z` (matching packages/cli/package.json) to publish:
+# prebuilt engines for macOS/Linux, SHA-256 sums, and installable tarballs of
+# every @khepri/* package on a GitHub release. The CLI tarball embeds the
+# engine checksums, so `khepri` only runs an engine whose hash it knows.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine (${{ matrix.target }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-15 }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --manifest-path engine/Cargo.toml --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=engine/target/${{ matrix.target }}/release/khepri
+          file "$bin" || true
+          mkdir -p dist
+          gzip -9 -n -c "$bin" > dist/khepri-engine-${{ matrix.target }}.gz
+          if command -v sha256sum >/dev/null; then sum=$(sha256sum "$bin" | cut -d' ' -f1); else sum=$(shasum -a 256 "$bin" | cut -d' ' -f1); fi
+          echo "$sum" > dist/khepri-engine-${{ matrix.target }}.sha256
+          echo "${{ matrix.target }}: $sum"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: engine
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-*
+          path: engines
+          merge-multiple: true
+      - name: Check the tag matches the package version
+        run: |
+          v=$(node -p "require('./packages/cli/package.json').version")
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != package v$v"; exit 1; }
+      - name: Engine checksums
+        run: |
+          node -e '
+            const fs = require("fs"); const out = {};
+            for (const f of fs.readdirSync("engines")) if (f.endsWith(".sha256"))
+              out[f.replace(/^khepri-engine-|\.sha256$/g, "")] = fs.readFileSync("engines/" + f, "utf8").trim();
+            if (Object.keys(out).length !== 4) throw new Error("expected 4 engines, got " + Object.keys(out));
+            fs.writeFileSync("engine-checksums.json", JSON.stringify(out, null, 2) + "\n");
+            console.log(out);'
+      - name: Pack
+        run: |
+          node scripts/pack.ts --out release --mode github --checksums engine-checksums.json
+          cp release/khepri-cli-${GITHUB_REF_NAME#v}.tgz release/khepri-cli.tgz
+          cp engines/*.gz engine-checksums.json release/
+          (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --title "Khepri $GITHUB_REF_NAME" --generate-notes \
+            $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)

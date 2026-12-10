@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { findEngine } from './engine.ts';
 
 const INDEX_HTML = `<!doctype html>
 <html lang="en">
@@ -22,19 +23,11 @@ const ASSET_EXTENSIONS = [
   '.json5', '.txt', '.bin', '.wasm',
 ];
 
+/** An installed engine (no download); see engine.ts for the full lookup. */
 export function engineBinary(): string {
-  const fromEnv = process.env.KHEPRI_ENGINE;
-  if (fromEnv) return fromEnv;
-  // Development layout: repo/packages/cli/src/main.ts → repo/engine/target/…
-  const here = dirname(fileURLToPath(import.meta.url));
-  const exe = process.platform === 'win32' ? 'khepri.exe' : 'khepri';
-  for (const profile of ['release', 'debug']) {
-    const candidate = resolve(here, '../../../engine/target', profile, exe);
-    if (existsSync(candidate)) return candidate;
-  }
-  throw new Error(
-    'Khepri engine not found. Build it with `cargo build --release --manifest-path engine/Cargo.toml` or set KHEPRI_ENGINE.',
-  );
+  const found = findEngine();
+  if (found) return found;
+  throw new Error('Khepri engine not found. Run any khepri command once to download it, build it with `cargo build --release`, or set KHEPRI_ENGINE.');
 }
 
 async function bundle(entry: string, outDir: string, player = false): Promise<void> {
@@ -136,7 +129,10 @@ export function bundleAny(entry: string, outDir: string, player = false): Promis
   return /\.html?$/i.test(entry) ? bundleHtml(entry, outDir, player) : bundle(entry, outDir, player);
 }
 
-const RUNTIME_DIR = fileURLToPath(new URL('../../../runtime/', import.meta.url));
+// Published package: dist/runtime/ (copied at build time); repository: /runtime.
+const RUNTIME_DIR = [new URL('./runtime/', import.meta.url), new URL('../../../runtime/', import.meta.url)]
+  .map((u) => fileURLToPath(u))
+  .find((d) => existsSync(join(d, 'clock.js')))!;
 
 /**
  * Makes a bundle playable in <khepri-player>/the studio: injects props from

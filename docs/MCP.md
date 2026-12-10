@@ -6,17 +6,26 @@ Cursor and others.
 
 ## Setup
 
-Claude Code (`.mcp.json` in your project):
+**Projects created with `khepri init`** already contain this `.mcp.json`
+(it uses the project's own CLI; `--no-install` makes sure npx never fetches
+the unrelated `khepri` package from npm):
 
 ```json
 {
   "mcpServers": {
-    "khepri": { "command": "node", "args": ["packages/cli/src/main.ts", "mcp"] }
+    "khepri": { "command": "npx", "args": ["--no-install", "khepri", "mcp"] }
   }
 }
 ```
 
-With a published CLI, this becomes `"command": "npx", "args": ["khepri", "mcp"]`.
+**Everywhere in Claude Code:** `/plugin marketplace add stefanskiasan/khepri`,
+then `/plugin install khepri@khepri` (skill + MCP server).
+
+**Other MCP clients:** run
+`npx -y --package=https://github.com/stefanskiasan/khepri/releases/latest/download/khepri-cli.tgz khepri mcp`
+in the project folder.
+
+**Inside this repository:** `"command": "node", "args": ["packages/cli/src/main.ts", "mcp"]`.
 
 ## Tools
 

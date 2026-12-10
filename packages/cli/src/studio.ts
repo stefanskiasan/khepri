@@ -103,7 +103,9 @@ export function containedPath(root: string, rel: string): string | null {
   return abs;
 }
 
-const RUNTIME_UI = fileURLToPath(new URL('./studio-ui.ts', import.meta.url));
+const RUNTIME_UI = [new URL('./studio-ui.ts', import.meta.url), new URL('./studio-ui.js', import.meta.url)]
+  .map((u) => fileURLToPath(u))
+  .find((f) => existsSync(f))!;
 
 export async function startStudio(opts: StudioOptions): Promise<Studio> {
   const log = opts.log ?? ((m: string) => console.error(m));
@@ -255,7 +257,8 @@ export async function startStudio(opts: StudioOptions): Promise<Studio> {
   };
   watchers.push(watch(dirname(entry), { recursive: true }, (_e, f) => onChange(f)));
   const pkgSrc = resolve(fileURLToPath(new URL('../../', import.meta.url)));
-  if (existsSync(pkgSrc)) watchers.push(watch(pkgSrc, { recursive: true }, (_e, f) => onChange(f && !f.includes(`${sep}src${sep}`) ? null : f)));
+  // Only in this repository: also reload when the SDK sources change.
+  if (existsSync(join(pkgSrc, 'core', 'src')) && !pkgSrc.includes('node_modules')) watchers.push(watch(pkgSrc, { recursive: true }, (_e, f) => onChange(f && !f.includes(`${sep}src${sep}`) ? null : f)));
 
   const studioUrl = `http://127.0.0.1:${uiPort}${uiPrefix}`;
   return {

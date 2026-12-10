@@ -1,6 +1,6 @@
 {
   "name": "@khepri/player",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "<khepri-player>: embed and preview Khepri compositions with the engine's clock",
   "license": "Apache-2.0",
   "type": "module",
