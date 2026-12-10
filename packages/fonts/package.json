@@ -1,6 +1,6 @@
 {
   "name": "@khepri-video/fonts",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Fonts embedded in Khepri bundles for machine-independent text rendering (Inter 4.1, OFL)",
   "license": "Apache-2.0 AND OFL-1.1",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "files": ["src"],
   "dependencies": {
-    "@khepri-video/core": "0.2.1"
+    "@khepri-video/core": "0.2.2"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

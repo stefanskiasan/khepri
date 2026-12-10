@@ -1,6 +1,6 @@
 {
   "name": "@khepri-video/html",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Plain HTML (+ GSAP, CSS animations, <video>, <audio>) as Khepri compositions",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,8 +9,8 @@
   },
   "files": ["src"],
   "dependencies": {
-    "@khepri-video/core": "0.2.1",
-    "@khepri-video/vanilla": "0.2.1"
+    "@khepri-video/core": "0.2.2",
+    "@khepri-video/vanilla": "0.2.2"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
