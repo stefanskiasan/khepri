@@ -9,6 +9,7 @@
 import {
   audio,
   audioClips,
+  timelineMarkers,
   holdsSettled,
   withHold,
   pickSize,
@@ -113,6 +114,9 @@ export function mount<S extends StandardSchemaV1, State = undefined>(
     ready,
     get audio() {
       return audioClips().map((c) => ({ ...c, src: new URL(c.src, location.href).href }));
+    },
+    get timeline() {
+      return timelineMarkers();
     },
     async seek(frame: number, subframe = 0) {
       await ready;

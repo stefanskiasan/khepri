@@ -22,6 +22,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import {
   audio,
   captionAt,
+  markCaptions,
+  markSequence,
   wordStates,
   withHold,
   type Caption,
@@ -88,15 +90,21 @@ export interface SequenceProps {
   style?: CSSProperties;
   /** 'none' renders children without a wrapping <AbsoluteFill>. */
   layout?: 'absolute-fill' | 'none';
+  /** Shown as a marker in editors when exported with `khepri render --otio`. */
+  name?: string;
 }
 
 /** Shows children only during [from, from + duration); time restarts at 0 inside. */
-export function Sequence({ from = 0, durationInFrames = Infinity, children, style, layout = 'absolute-fill' }: SequenceProps) {
+export function Sequence({ from = 0, durationInFrames = Infinity, children, style, layout = 'absolute-fill', name }: SequenceProps) {
   const t = useTimeline();
   const start = t.from + from;
   const local = t.frame - start;
   const parentEnd = t.from + t.durationInFrames;
   const duration = Math.min(durationInFrames, parentEnd - start);
+  if (name) {
+    const end = Math.min(start + duration, t.totalFrames);
+    if (Number.isSafeInteger(start) && start >= 0 && end > start) markSequence({ name, from: start, durationInFrames: end - start });
+  }
   if (local < 0 || local >= duration) return null;
   const inner: Timeline = { ...t, from: start, durationInFrames: duration };
   return (
@@ -181,6 +189,8 @@ export function Img({ src, style, alt = '' }: { src: string; style?: CSSProperti
 interface SeriesSequenceProps {
   durationInFrames: number;
   children?: ReactNode;
+  /** Shown as a marker in editors (`khepri render --otio`). */
+  name?: string;
 }
 interface SeriesTransitionProps {
   durationInFrames: number;
@@ -213,7 +223,7 @@ const toCss = (s: TransitionStyle | undefined): CSSProperties => ({
 export function TransitionSeries({ children }: { children?: ReactNode }) {
   const t = useTimeline();
   const items = Children.toArray(children).filter(isValidElement) as React.ReactElement<SeriesSequenceProps & SeriesTransitionProps>[];
-  const scenes: { start: number; duration: number; node: ReactNode; enter?: SeriesTransitionProps; exit?: SeriesTransitionProps }[] = [];
+  const scenes: { start: number; duration: number; node: ReactNode; name?: string; enter?: SeriesTransitionProps; exit?: SeriesTransitionProps }[] = [];
   let cursor = 0;
   let pending: SeriesTransitionProps | undefined;
   for (const item of items) {
@@ -225,7 +235,13 @@ export function TransitionSeries({ children }: { children?: ReactNode }) {
       pending = item.props;
       cursor -= item.props.durationInFrames; // the next scene overlaps
     } else if (item.type === SeriesSequence) {
-      scenes.push({ start: cursor, duration: item.props.durationInFrames, node: item.props.children, ...(pending ? { enter: pending } : {}) });
+      scenes.push({
+        start: cursor,
+        duration: item.props.durationInFrames,
+        node: item.props.children,
+        ...(item.props.name ? { name: item.props.name } : {}),
+        ...(pending ? { enter: pending } : {}),
+      });
       cursor += item.props.durationInFrames;
       pending = undefined;
     } else {
@@ -237,16 +253,19 @@ export function TransitionSeries({ children }: { children?: ReactNode }) {
     <>
       {scenes.map((s, i) => {
         const at = local - s.start;
-        if (at < 0 || at >= s.duration) return null;
+        // Named scenes always render their <Sequence> (it returns null when
+        // inactive) so the marker is declared whichever frames a page sees.
+        const active = at >= 0 && at < s.duration;
+        if (!active && !s.name) return null;
         let style: CSSProperties = {};
-        if (s.exit && at >= s.duration - s.exit.durationInFrames) {
+        if (active && s.exit && at >= s.duration - s.exit.durationInFrames) {
           style = toCss(s.exit.presentation((at - (s.duration - s.exit.durationInFrames)) / s.exit.durationInFrames).exiting);
         }
-        if (s.enter && at < s.enter.durationInFrames) {
+        if (active && s.enter && at < s.enter.durationInFrames) {
           style = { ...style, ...toCss(s.enter.presentation(at / s.enter.durationInFrames).entering) };
         }
         return (
-          <Sequence key={i} from={s.start} durationInFrames={s.duration} style={style}>
+          <Sequence key={i} from={s.start} durationInFrames={s.duration} style={style} {...(s.name ? { name: s.name } : {})}>
             {s.node}
           </Sequence>
         );
@@ -270,7 +289,12 @@ export interface CaptionsProps {
 
 /** Word-by-word highlighted captions (timed in seconds of the enclosing sequence). */
 export function Captions({ captions, style, pastStyle, activeStyle, futureStyle }: CaptionsProps) {
+  const t = useTimeline();
   const seconds = useTime();
+  markCaptions(captions, {
+    offset: t.from / t.fps,
+    ...(Number.isFinite(t.durationInFrames) ? { end: (t.from + t.durationInFrames) / t.fps } : {}),
+  });
   const cap = captionAt(captions, seconds);
   if (!cap) return null;
   return (

@@ -1,7 +1,7 @@
 /**
  * Khepri × React — sequences, a frame-exact video with sound, and music.
  *
- *   npx khepri render examples/react/video.tsx -o react.mp4
+ *   npx khepri render examples/react/video.tsx -o react.mp4 [--otio]
  */
 
 import { z } from 'zod';
@@ -84,10 +84,10 @@ function Scene() {
   return (
     <AbsoluteFill style={{ fontFamily: 'Inter', background: `radial-gradient(circle at 30% 20%, hsl(${hue} 60% 32%), hsl(${hue} 70% 10%))` }}>
       <Audio src={music} fadeIn={1} fadeOut={1.5} />
-      <Sequence durationInFrames={66}>
+      <Sequence name="Title" durationInFrames={66}>
         <Title />
       </Sequence>
-      <Sequence from={45}>
+      <Sequence name="Clip" from={45}>
         <ClipCard />
       </Sequence>
       <FrameLabel />

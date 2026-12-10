@@ -33,19 +33,19 @@ function Video() {
   return (
     <AbsoluteFill style={{ fontFamily: 'Inter', background: '#000' }}>
       <TransitionSeries>
-        <TransitionSeries.Sequence durationInFrames={70}>
+        <TransitionSeries.Sequence name="Scene 1" durationInFrames={70}>
           <Scene color="#1b4d89" label="𓆣 1" />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition durationInFrames={18} presentation={slide('left')} />
-        <TransitionSeries.Sequence durationInFrames={70}>
+        <TransitionSeries.Sequence name="Scene 2" durationInFrames={70}>
           <Scene color="#7a1f5c" label="2" />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition durationInFrames={18} presentation={wipe('up')} />
-        <TransitionSeries.Sequence durationInFrames={56}>
+        <TransitionSeries.Sequence name="Scene 3" durationInFrames={56}>
           <Scene color="#b35a00" label="3" />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition durationInFrames={20} presentation={iris()} />
-        <TransitionSeries.Sequence durationInFrames={40}>
+        <TransitionSeries.Sequence name="Scene 4" durationInFrames={40}>
           <Scene color="#0f6b4f" label="4" />
         </TransitionSeries.Sequence>
       </TransitionSeries>

@@ -14,6 +14,7 @@ npx khepri render <entry> -o out/video.mp4      # entry: .tsx/.ts/.html or a bun
   --loudness -14|-23|off        # audio normalisation (LUFS)
   -j 4                          # parallel pages; --chunks 4 = parallel browsers
   --cache .khepri-cache         # reuse identical segments
+  --otio [cut.otio]             # + OpenTimelineIO timeline for editors (default <output>.otio)
 npx khepri check  <entry> [--size 9:16] [--json] [--strict] [--min-font 24]
 npx khepri verify <entry>       # determinism proof
 npx khepri info   <entry>       # fps, duration, sizes as JSON
@@ -24,6 +25,26 @@ Formats: H.264 MP4 (BT.709, AAC) · ProRes 4444 `.mov` with alpha (for
 editors) · VP9 `.webm` with alpha (for the web) · GIF · PNG sequence +
 `audio.wav`. Output is bit-identical for any `-j`/`--chunks`.
 
+## Editable timeline (OpenTimelineIO)
+
+`--otio` writes `<output>.otio` next to the video (DaVinci Resolve, Premiere
+via adapters, `otioview`): the rendered file on a video track, every audio
+clip on audio tracks (source file, in-point, offset, duration; volume/fades in
+`metadata.khepri`), named sequences as timeline markers and captions as
+markers on the video clip. Audio sources are copied to `<file>.otio.media/`;
+all paths are relative, so move the folder as a whole. Name what editors
+should see:
+
+```tsx
+<Sequence name="Intro" durationInFrames={60}>…</Sequence>
+<TransitionSeries.Sequence name="Scene 2" durationInFrames={70}>…</TransitionSeries.Sequence>
+<Captions captions={captions} />            {/* exported automatically */}
+```
+
+HTML: `data-name="Intro"` on a timed element. Vanilla: `markSequence({ name,
+from, durationInFrames })` and `markCaptions(captions, { offset })` from
+`@khepri-video/core`. Not combinable with `--chunks`/`--segment`.
+
 ## MCP tools (server `khepri`, started by `npx khepri mcp`)
 
 | Tool | Use |
@@ -32,7 +53,7 @@ editors) · VP9 `.webm` with alpha (for the web) · GIF · PNG sequence +
 | `khepri_frame` | one frame **as an image** — look at it |
 | `khepri_check` | layout issues as JSON |
 | `khepri_verify` | determinism |
-| `khepri_render` | final file |
+| `khepri_render` | final file (`otio: true` or `otioOutput: "cut.otio"` adds an OTIO timeline) |
 
 All take `entry` (path inside the workspace) and optional `props`, `size`.
 Paths outside the project folder are refused.

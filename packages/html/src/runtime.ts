@@ -3,7 +3,7 @@
  * Injected automatically by `khepri render page.html`.
  *
  *   <div data-khepri="intro" data-fps="30" data-duration="5s" data-size="16:9">
- *     <h1 data-start="0.5s" data-duration="3s" data-prop="title">Hello</h1>
+ *     <h1 data-start="0.5s" data-duration="3s" data-prop="title" data-name="Title">Hello</h1>
  *     <video src="clip.mp4" data-start="1s"></video>
  *     <audio src="music.mp3" data-volume="0.8" data-fade-out="1s"></audio>
  *     <script type="module" src="anim.ts"></script>  <!-- GSAP timelines -->
@@ -15,7 +15,7 @@
  * animations and Web Animations follow film time via the engine's clock.
  */
 
-import { audio, defineComposition, FrameRate, type AspectPreset, type StandardSchemaV1 } from '@khepri-video/core';
+import { audio, defineComposition, markSequence, FrameRate, type AspectPreset, type StandardSchemaV1 } from '@khepri-video/core';
 import { createVideo, mount, type VideoHandle } from '@khepri-video/vanilla';
 
 interface GsapLike {
@@ -162,7 +162,14 @@ mount(composition, {
       .map((el) => {
         const start = parseTime(el.dataset.start, fps, describe(el)) ?? 0;
         const dur = parseTime(el.dataset.duration, fps, describe(el));
-        return { el, start, end: dur === undefined ? Infinity : start + dur };
+        const end = dur === undefined ? Infinity : start + dur;
+        // data-name="Intro" → a named sequence (marker in OTIO exports).
+        if (el.dataset.name) {
+          const from = Math.round(start * fps);
+          const to = Math.min(composition.durationInFrames, Number.isFinite(end) ? Math.round(end * fps) : Infinity);
+          if (to > from) markSequence({ name: el.dataset.name, from, durationInFrames: to - from });
+        }
+        return { el, start, end };
       });
 
     // GSAP: film time drives it, not its own ticker. Everything the page

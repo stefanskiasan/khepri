@@ -36,7 +36,7 @@ then `/plugin install khepri@khepri` (skill + MCP server).
 | `khepri_frame` | renders one frame and returns it **as an image**, so the agent can see its work |
 | `khepri_check` | layout lint as JSON: offscreen and clipped text, tiny text, 9:16 safe areas |
 | `khepri_verify` | proves determinism: two fresh browsers, opposite orders, pixel hashes |
-| `khepri_render` | renders a file: mp4, mov (ProRes alpha), webm (alpha), gif, or a PNG directory |
+| `khepri_render` | renders a file: mp4, mov (ProRes alpha), webm (alpha), gif, or a PNG directory; `otio: true` (or `otioOutput`, a `.otio` path inside the workspace) also writes an OpenTimelineIO timeline |
 
 `props` and `size` (e.g. `"9:16"`) work everywhere. A typical agent loop is
 *edit code → `khepri_frame` → look → `khepri_check` → fix → `khepri_render`*.
