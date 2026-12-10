@@ -210,6 +210,12 @@ npm run test:engine
 npm run lint:engine
 ```
 
+## Original work
+
+Khepri is written from scratch. Contributions must be your own work; code
+from permissively licensed projects may be reused only with attribution in
+`NOTICE`.
+
 ## Contributing and security
 
 Contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) (setup,

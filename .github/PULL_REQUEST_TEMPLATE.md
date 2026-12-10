@@ -12,6 +12,7 @@
 - [ ] `npm test`, `npm run typecheck`, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` pass locally
 - [ ] Docs updated (README, `plugin/skills/khepri/`, `site/`) where users or agents are affected
 - [ ] Commits are signed off (`git commit -s`, Developer Certificate of Origin)
+- [ ] Only original work, or material whose license allows it (attributed in `NOTICE`)
 
 ## Security
 

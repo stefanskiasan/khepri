@@ -9,20 +9,17 @@ Stand: 09.12.2026.
 
 ## 0. Rechtliche Leitplanken
 
+- **Eigenständig geschrieben:** Khepri ist von Grund auf neu entwickelt. Fremder Code unter Apache-2.0, MIT oder ähnlichen Lizenzen wird nur mit Angabe in `NOTICE` übernommen.
 - **Codecs:** FFmpeg läuft als eigener Prozess und wird nicht gelinkt; das gepinnte statische Build (GPL) wird separat mit vollständigem Quellcode veröffentlicht. Kein fdk-aac. Patentfragen zu H.264/HEVC/AAC dokumentieren wir offen.
 
 ---
 
-## 1. Ausgangslage
+## 1. Ziele
 
-Wer Videos aus Web-Code rendert, kämpft typischerweise mit denselben Problemen:
-
-- **Keine erzwungene Reproduzierbarkeit:** Uhren, Timer, Zufall und CSS-Animationen laufen auf Echtzeit; dasselbe Projekt ergibt auf zwei Rechnern unterschiedliche Bilder.
-- **Stille Fehler:** Fehlende Assets oder Timeouts erzeugen leere oder falsche Bilder statt eines Abbruchs.
-- **Schwache Sicherheit:** Browser-Sandbox abgeschaltet, Netzwerk beim Rendern offen, lokale Server ohne Token, Downloads ohne Hash-Prüfung, Telemetrie.
-- **Große, schwer prüfbare Abhängigkeitsbäume** und Lizenzbedingungen, die den Einsatz einschränken.
-
-Khepri setzt genau hier an.
+- **Reproduzierbar:** Dasselbe Projekt ergibt auf jedem Rechner dieselben Pixel; Verstöße werden erkannt und gemeldet.
+- **Laut statt still:** Fehlende Assets oder Timeouts brechen das Rendern mit Fundstelle ab.
+- **Sicher ab Werk:** Browser-Sandbox an, Netzwerk beim Rendern gesperrt, lokale Server nur mit Token, Downloads mit Hash-Prüfung, keine Telemetrie.
+- **Klein und prüfbar:** wenige Abhängigkeiten, offene Lizenz (Apache 2.0).
 
 ---
 

@@ -11,8 +11,11 @@ review works.
 
 ## 1. Ground rules
 
-   them into AI tools to "rewrite" them. Code under Apache-2.0, MIT, BSD or
-   similar may be reused with attribution in `NOTICE`.
+1. **Original work only.** Submit only code, docs, templates and tests you
+   wrote yourself or may contribute under Apache-2.0; never copy material
+   whose license does not allow it, and do not paste such material into AI
+   tools to "rewrite" it. Code under Apache-2.0, MIT, BSD or similar may be
+   reused with attribution in `NOTICE`.
 2. **Security invariants are non-negotiable.** [SECURITY.md](SECURITY.md)
    lists them; [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) explains the trust
    boundaries. A change that touches a boundary must update the threat model
