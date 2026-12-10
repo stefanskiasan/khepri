@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Khepri — deterministic programmatic video</title>
+<meta name="description" content="Khepri turns code into video: React, HTML/CSS or TypeScript, rendered frame-exactly by a small Rust engine. Deterministic, sandboxed, built for AI agents. Apache-2.0.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="index.html" aria-current="page">Home</a><a href="docs/index.html">Docs</a><a href="gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<main id="main">
+<section class="hero">
+  <div class="wrap">
+    <span class="eyebrow">Open source · Apache-2.0 · alpha</span>
+    <h1>Videos as code, the same pixels every time<span class="sun">.</span></h1>
+    <p class="lede">Khepri renders compositions written in <strong>React</strong>, plain <strong>HTML/CSS</strong> (with GSAP) or <strong>vanilla TypeScript</strong> frame by frame through a small, auditable Rust engine. Rendering is deterministic and sandboxed, and AI agents can drive it end to end.</p>
+    <div class="actions">
+      <a class="button primary" href="docs/index.html">Get started</a>
+      <a class="button" href="gallery.html">See the gallery</a>
+      <a class="button" href="https://github.com/stefanskiasan/khepri">GitHub</a>
+    </div>
+    <div class="hero-media">
+      <img src="assets/hero.gif" width="1200" height="400" alt="Animated banner rendered by Khepri: the word Khepri, the line 'Deterministic video from code. Sandboxed. Agent-ready. Apache-2.0.', and a sun rolling along a frame timeline while React, HTML + CSS and TypeScript cycle.">
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="quick">
+  <div class="wrap split">
+    <div>
+      <h2 id="quick">Quick start</h2>
+      <p>You need Node 22.18 or newer. Nothing else: the engine, a pinned headless browser and a static FFmpeg download on first use and are checked against SHA-256 hashes before they run. Works on macOS, Linux and Windows (x64, no WSL).</p>
+      <p>Pick a template with <code>-- --template</code>: <code>react</code> (default), <code>html</code>, <code>vanilla</code>, or a finished video to adapt: <code>captions</code>, <code>promo</code>, <code>chart</code>.</p>
+    </div>
+    <div>
+<pre><code>npm create khepri@latest my-video
+cd my-video
+npm run studio     # live preview: scrub, edit props, hot reload
+npm run render     # → out/video.mp4
+npm run check      # layout lint
+npm run verify     # proves pixel-identical re-renders</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="why">
+  <div class="wrap">
+    <h2 id="why">Why Khepri</h2>
+    <p>Three things set it apart, and all three are enforced by the engine rather than left to convention.</p>
+    <div class="grid">
+      <article class="card"><span class="num">Determinism</span><h3>Frame = f(time)</h3><p>A virtual clock drives timers, animations, media and audio. Exact rational time, no drift. <code>khepri verify</code> renders twice in fresh browsers, in opposite orders, and compares pixel hashes. The output is bit-identical for any number of parallel pages or chunks.</p></article>
+      <article class="card"><span class="num">Security</span><h3>Sandboxed by default</h3><p>The Chrome sandbox stays on. The network is denied during render: the engine serves only files from the bundle. Downloaded binaries are hash-verified. The studio binds to loopback with a per-session token. No telemetry.</p></article>
+      <article class="card"><span class="num">AI agents</span><h3>Built for agents</h3><p>Every project ships an agent skill, <code>AGENTS.md</code> and an MCP config. Agents render single frames as images to look at their work, lint layouts (including TikTok and Reels safe areas) and render, all confined to the project folder.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="write">
+  <div class="wrap split">
+    <div>
+      <h2 id="write">Write it your way</h2>
+      <p>One core, three adapters. A React component, an HTML page with a <code>data-khepri</code> attribute, or a plain <code>mount()</code> with canvas or DOM. Props are validated by a schema (zod, valibot, arktype or any Standard Schema), so the same composition renders any data with <code>--props</code>.</p>
+      <p>One composition can offer several sizes, such as 16:9, 9:16 and 1:1, and <code>--size all</code> renders all of them.</p>
+      <p><a href="docs/adapters.html">Compare the adapters →</a></p>
+    </div>
+    <div>
+<pre><code>import { defineComposition, spring } from &#x27;@khepri-video/core&#x27;;
+import { AbsoluteFill, mountReact, useTime } from &#x27;@khepri-video/react&#x27;;
+import { loadInter } from &#x27;@khepri-video/fonts&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const composition = defineComposition({
+  id: &#x27;hello&#x27;,
+  schema: z.object({ title: z.string() }),
+  defaultProps: { title: &#x27;Hello&#x27; },
+  fps: 30,
+  durationInFrames: 90,
+  size: [&#x27;16:9&#x27;, &#x27;9:16&#x27;],
+});
+
+function Title() {
+  const pop = spring({ time: useTime(), damping: 14 });
+  return (
+    &lt;AbsoluteFill style={{ display: &#x27;grid&#x27;, placeItems: &#x27;center&#x27; }}&gt;
+      &lt;h1 style={{ transform: `scale(${pop})` }}&gt;Hello&lt;/h1&gt;
+    &lt;/AbsoluteFill&gt;
+  );
+}
+
+mountReact(composition, Title, { setup: () =&gt; loadInter() });</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="formats">
+  <div class="wrap">
+    <h2 id="formats">Output that editors and platforms accept</h2>
+    <div class="grid">
+      <article class="card"><h3>Formats</h3><p>H.264 MP4 (BT.709) · ProRes 4444 with alpha · VP9 WebM with alpha · GIF · PNG sequence.</p></article>
+      <article class="card"><h3>Audio</h3><p>Video and audio elements are mixed offline, with fades, and normalised to −14 LUFS (EBU R128), or −23 for broadcast.</p></article>
+      <article class="card"><h3>Quality</h3><p>True motion blur from sub-frames, frame-exact video decoding, embedded fonts, BT.709 colour.</p></article>
+      <article class="card"><h3>Speed</h3><p>Parallel pages, parallel browser chunks and a cache that reuses unchanged segments.</p></article>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

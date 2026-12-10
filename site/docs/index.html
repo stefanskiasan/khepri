@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Getting started · Khepri</title>
+<meta name="description" content="Create your first Khepri video project, preview it and render it to MP4.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html" aria-current="page">Getting started</a></li><li><a href="concepts.html">Time &amp; determinism</a></li><li><a href="adapters.html">React, HTML, vanilla</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="agents.html">Claude Code &amp; MCP</a></li><li><a href="security.html">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>Getting started</h1>
+    <p class="lede">From an empty folder to a rendered MP4 in about a minute.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <p>Node.js 22.18 or newer, on macOS, Linux or Windows x64 (no WSL needed). On first use Khepri downloads its engine, a pinned <code>chrome-headless-shell</code> and a static FFmpeg build and checks each against a SHA-256 hash before running it. FFmpeg is GPL and runs as a separate program; set <code>KHEPRI_FFMPEG</code> to use your own.</p>
+
+    <h2 id="create">Create a project</h2>
+<pre><code>npm create khepri@latest my-video
+cd my-video
+npm run studio     # live preview in the browser: scrub, edit props, hot reload
+npm run render     # → out/video.mp4</code></pre>
+    <p>Choose a template with <code>-- --template &lt;name&gt;</code> (the extra <code>--</code> passes the flag through <code>npm create</code>):</p>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Template</th><th scope="col">What you get</th></tr></thead><tbody><tr><td><code>react</code></td><td>An animated title card in React. The default.</td></tr><tr><td><code>html</code></td><td>A plain HTML page with CSS animations and a bundled font.</td></tr><tr><td><code>vanilla</code></td><td>Canvas or DOM drawing in plain TypeScript.</td></tr><tr><td><code>captions</code></td><td>A vertical (9:16) talking-head clip with word-by-word animated captions from an <code>.srt</code> file.</td></tr><tr><td><code>promo</code></td><td>A 15-second product promo: brand reveal, feature cards, call to action. 16:9 and 9:16.</td></tr><tr><td><code>chart</code></td><td>An animated bar and line chart driven by an inline dataset, which you can replace with <code>--props</code>.</td></tr></tbody></table></div>
+<pre><code>npm create khepri@latest my-promo -- --template promo</code></pre>
+
+    <h2 id="layout">What is in the project</h2>
+    <div class="table-wrap"><table><thead><tr><th scope="col">File</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td><code>src/video.tsx</code></td><td>The composition (<code>index.html</code> for the HTML template, <code>src/video.ts</code> for vanilla).</td></tr><tr><td><code>package.json</code></td><td>Scripts: <code>studio</code>, <code>render</code>, <code>check</code>, <code>verify</code> and <code>typecheck</code>.</td></tr><tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>Instructions for AI coding agents.</td></tr><tr><td><code>.claude/skills/khepri/</code></td><td>The Khepri agent skill: authoring APIs, rules and the render loop.</td></tr><tr><td><code>.mcp.json</code></td><td>Starts the project's own <code>khepri mcp</code> server for MCP clients.</td></tr><tr><td><code>.npmrc</code></td><td>Disables install scripts (<code>ignore-scripts=true</code>).</td></tr></tbody></table></div>
+
+    <h2 id="commands">Everyday commands</h2>
+<pre><code>npx khepri render src/video.tsx -o out/video.mp4 --props &#x27;{&quot;title&quot;:&quot;Hi&quot;}&#x27;
+npx khepri render src/video.tsx -o out/clip.mp4 --size all     # every size the composition offers
+npx khepri check  src/video.tsx --size 9:16                    # layout lint
+npx khepri verify src/video.tsx                                # determinism proof</code></pre>
+    <div class="note"><p><strong>About the npm name.</strong> Khepri's packages live under <code>@khepri-video</code>. The unscoped npm package <code>khepri</code> is an unrelated project. Inside a project, <code>npm run …</code> and <code>npx khepri …</code> use the project's own CLI. Outside a project, use <code>npx @khepri-video/cli …</code>.</p></div>
+
+    <h2 id="next">Next steps</h2>
+    <ul>
+      <li><a href="concepts.html">Time &amp; determinism</a>: the rules that keep every frame reproducible.</li>
+      <li><a href="adapters.html">React, HTML, vanilla</a>: the authoring APIs.</li>
+      <li><a href="agents.html">Claude Code &amp; MCP</a>: let an agent write and check the video.</li>
+    </ul>
+
+    <nav class="pager" aria-label="Previous and next page"><span></span><a href="concepts.html">Time &amp; determinism →</a></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

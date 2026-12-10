@@ -1,6 +1,12 @@
 # Khepri
 
+<p align="center">
+  <img src="docs/media/hero.gif" width="800" alt="Khepri: deterministic video from code. A sun rolls along a frame timeline while the adapters React, HTML + CSS and TypeScript cycle. Rendered by Khepri itself from docs/media/hero.tsx.">
+</p>
+
 **Deterministic, secure-by-default programmatic video. Apache-2.0.**
+
+**[Documentation & gallery →](https://stefanskiasan.github.io/khepri/)**
 
 > *Khepri* — the Egyptian scarab god who rolls the sun across the sky, frame by frame.
 
@@ -26,7 +32,13 @@ The engine, a pinned headless browser and a static FFmpeg download on first
 use and are verified by SHA-256 before they run (FFmpeg is GPL and runs as a
 separate program; sources are in its [release](https://github.com/stefanskiasan/khepri/releases/tag/ffmpeg-9.1-khepri1).
 Set `KHEPRI_FFMPEG` to use your own). Templates: `--template react` (default),
-`html`, `vanilla`.
+`html`, `vanilla`, or a ready-made video to adapt: `captions` (vertical clip
+with word-by-word captions), `promo` (15-second product promo, 16:9 + 9:16),
+`chart` (animated bar + line chart from data):
+
+```sh
+npm create khepri@latest my-promo -- --template promo
+```
 
 > Packages live under [`@khepri-video`](https://www.npmjs.com/org/khepri-video)
 > on npm. The unscoped npm package `khepri` is an **unrelated** project: outside
@@ -180,7 +192,8 @@ examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio
 examples/lower-third transparent, responsive name banner (ProRes/WebM alpha, motion blur)
 examples/captions  TransitionSeries (slide, wipe, iris) + karaoke captions from .srt
 spec/              cross-language conformance corpora
-docs/              architecture (German) and
+docs/              architecture (German), README hero (docs/media/hero.tsx)
+site/              documentation website, plain HTML/CSS (`node scripts/site.ts --out _site` adds the gallery)
 ```
 
 ## Development

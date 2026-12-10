@@ -113,12 +113,13 @@ jobs:
           node scripts/pack.ts --out "$RUNNER_TEMP/pk" --mode local
           export KHEPRI_PACKAGES="$RUNNER_TEMP/pk" KHEPRI_ENGINE="$PWD/engine/target/release/khepri"
           cd "$RUNNER_TEMP"
-          for t in react html vanilla; do
+          for t in react html vanilla captions promo chart; do
             npx --yes --package="$RUNNER_TEMP/pk/khepri-video-cli-$(node -p "require('$GITHUB_WORKSPACE/packages/cli/package.json').version").tgz" -- khepri init "app-$t" --template "$t"
             (cd "app-$t" && npm run render && npm run check && test -s out/video.mp4)
             test -f "app-$t/.claude/skills/khepri/SKILL.md" && test -f "app-$t/.mcp.json"
           done
-          (cd app-react && npm run typecheck)
+          for t in react vanilla captions promo chart; do (cd "app-$t" && npm run typecheck); done
+          (cd app-promo && npx khepri check src/video.tsx --size 9:16 && npm run verify)
 
   cloud:
     name: Cloud render on Kubernetes (kind, hardened pods)

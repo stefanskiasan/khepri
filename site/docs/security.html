@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Security · Khepri</title>
+<meta name="description" content="Khepri&#x27;s security invariants and supply-chain measures: Chrome sandbox, denied network, loopback-only studio, verified binaries, no telemetry.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html">Getting started</a></li><li><a href="concepts.html">Time &amp; determinism</a></li><li><a href="adapters.html">React, HTML, vanilla</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="agents.html">Claude Code &amp; MCP</a></li><li><a href="security.html" aria-current="page">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>Security</h1>
+    <p class="lede">Khepri renders code that may come from users or AI agents, so security is a core feature. These invariants are guarantees: breaking one is a security bug.</p>
+
+    <h2 id="invariants">Invariants</h2>
+    <ol>
+      <li><strong>The Chrome sandbox stays on.</strong> If Chrome cannot start sandboxed, Khepri fails with an explanation. It never silently retries without the sandbox.</li>
+      <li><strong>The network is denied during render.</strong> The engine answers every page request itself (CDP <code>Fetch</code>) and only with files inside the bundle directory, canonicalised, with symlinks out of the bundle refused. Everything else is blocked and reported; DNS and the proxy are black-holed as a second layer, and documents get a <code>connect-src 'self'</code> CSP. The engine never fetches remote URLs, so private and metadata addresses are unreachable.</li>
+      <li><strong>Local servers bind to loopback only</strong>, require a per-session random token and validate the <code>Host</code> header. <code>khepri studio</code> serves the UI and the preview from two <code>127.0.0.1</code> ports so composition code can never script the studio, uses 192-bit capability tokens in the URL path, a strict CSP, <code>Referrer-Policy: no-referrer</code>, and has no write endpoints.</li>
+      <li><strong>Downloaded binaries are verified.</strong> The pinned <code>chrome-headless-shell</code>, the engine and Khepri's static FFmpeg build are checked against SHA-256 hashes before they run. FFmpeg runs with protocol and format whitelists.</li>
+      <li><strong>No telemetry</strong> and no license phone-home.</li>
+      <li><strong>Normal renders never use a browser profile with logins.</strong></li>
+    </ol>
+
+    <h2 id="supply-chain">Supply chain</h2>
+    <ul>
+      <li>No install scripts in Khepri packages; projects set <code>ignore-scripts=true</code>.</li>
+      <li>New dependency versions must be at least 7 days old.</li>
+      <li>CI actions are pinned to commit SHAs and CI tokens are read-only. Every commit runs <code>cargo deny</code>, <code>npm audit</code> and <code>zizmor</code> for the workflows.</li>
+      <li>Releases are built only by GitHub Actions from a protected tag and published to npm through Trusted Publishing (OIDC, no stored token) after a maintainer's approval. Every npm package carries a provenance attestation.</li>
+      <li>Release assets carry Sigstore-signed build provenance (<code>gh attestation verify &lt;file&gt; --repo stefanskiasan/khepri</code>) and ship with CycloneDX SBOMs.</li>
+      <li>The only <code>unsafe</code> Rust is one documented Win32 call; all other crates forbid <code>unsafe</code>.</li>
+    </ul>
+
+    <h2 id="this-site">This site</h2>
+    <p>Plain HTML and CSS with no JavaScript, served with a strict Content Security Policy. Fonts, images and videos are self-hosted; there are no trackers, analytics or third-party requests.</p>
+
+    <h2 id="report">Reporting a vulnerability</h2>
+    <p>Please do not open a public issue. Use GitHub's private vulnerability reporting: the <a href="https://github.com/stefanskiasan/khepri/security">Security tab</a> of the repository, then "Report a vulnerability". Reports are acknowledged within 72 hours.</p>
+
+    <nav class="pager" aria-label="Previous and next page"><a href="agents.html">← Claude Code &amp; MCP</a><span></span></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Time & determinism · Khepri</title>
+<meta name="description" content="How Khepri&#x27;s virtual clock works and the rules that keep every frame reproducible.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html">Getting started</a></li><li><a href="concepts.html" aria-current="page">Time &amp; determinism</a></li><li><a href="adapters.html">React, HTML, vanilla</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="agents.html">Claude Code &amp; MCP</a></li><li><a href="security.html">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>Time &amp; determinism</h1>
+    <p class="lede">Khepri renders a web page frame by frame on a virtual clock and encodes the frames. The same input always produces the same pixels.</p>
+
+    <h2 id="composition">Compositions</h2>
+    <p>A composition declares its id, a props schema with defaults, the frame rate, the length in frames and one or more sizes:</p>
+<pre><code>const composition = defineComposition({
+  id: &#x27;my-video&#x27;,                          // lowercase-dashed
+  schema: z.object({ title: z.string() }), // any Standard Schema: zod, valibot, arktype
+  defaultProps: { title: &#x27;Hello&#x27; },
+  fps: 30,
+  durationInFrames: 150,                   // 5 s
+  size: &#x27;16:9&#x27;,                            // 1920×1080; or { width, height } or [&#x27;16:9&#x27;, &#x27;9:16&#x27;, &#x27;1:1&#x27;]
+});</code></pre>
+    <p>Props passed with <code>--props '{"title":"…"}'</code> are validated by the schema before the first frame. Sizes must be even and <code>durationInFrames</code> a positive integer.</p>
+
+    <h2 id="clock">The virtual clock</h2>
+    <p>The engine never lets the page see real time. To draw frame <var>n</var>, it seeks the composition to exactly <var>n</var>/<var>fps</var> seconds as an exact rational number (no floating-point drift), waits until everything the frame depends on is ready (fonts, images, video frames, holds), and captures it. Timers, <code>requestAnimationFrame</code>, CSS animations and transitions, the Web Animations API, GSAP timelines, video elements and audio follow film time.</p>
+    <p>Because a frame depends only on its time, frames can be rendered in any order and in parallel. Output is bit-identical for any <code>-j</code> (parallel pages) or <code>--chunks</code> (parallel browsers).</p>
+
+    <h2 id="rules">The golden rules</h2>
+    <ol>
+      <li><strong>Everything is a function of the frame.</strong> Compute positions, opacity and colour from <code>useCurrentFrame()</code> / <code>useTime()</code> (React) or <code>frame</code> / <code>seconds</code> (vanilla). Never accumulate state across frames, and don't animate with <code>useState</code>/<code>useEffect</code>.</li>
+      <li><strong>No real time, no real randomness.</strong> Avoid <code>Date.now()</code>, <code>setInterval</code> loops and <code>Math.random()</code> for animation. Use <code>random('seed-' + i)</code> from <code>@khepri-video/core</code> for stable randomness.</li>
+      <li><strong>No network.</strong> Rendering is offline and sandboxed. Remote fonts, images and scripts are blocked. Put assets in the project and import them.</li>
+      <li><strong>Embed fonts.</strong> System fonts differ between machines. Use <code>loadInter()</code> from <code>@khepri-video/fonts</code>, or <code>loadFont({ family, src })</code> with an imported <code>.woff2</code>.</li>
+      <li><strong>Load asynchronously in <code>setup</code></strong>, or wrap a promise in <code>withHold('label', promise)</code> so the engine waits for it.</li>
+      <li><strong>Pass a locale</strong> to <code>toLocaleString('en-US')</code> and never call <code>new Date()</code> without a fixed input.</li>
+    </ol>
+
+    <h2 id="animation">Animation helpers</h2>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Helper</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>interpolate(value, [in…], [out…], {{ easing, clamp }})</code></td><td>Piecewise mapping with any number of stops, clamped by default.</td></tr><tr><td><code>spring({{ time, from, to, stiffness, damping, mass }})</code></td><td>A closed-form spring: a pure function of time. Damping 10–14 is bouncy, 20–30 smooth.</td></tr><tr><td><code>Easing.outCubic</code>, <code>inOutCubic</code>, <code>outExpo</code>, <code>bezier(…)</code></td><td>Easing curves, including CSS-style cubic Bézier.</td></tr><tr><td><code>random(seed)</code></td><td>A stable number in [0, 1) for a seed string.</td></tr></tbody></table></div>
+
+    <h2 id="verify">Proving it: <code>khepri verify</code></h2>
+    <p><code>khepri verify</code> renders sampled frames in two fresh browsers in opposite orders, plus a repeat in the same page, and compares the pixel hashes. A mismatch points to state carried across frames, <code>Date</code>, unseeded randomness or locale-dependent formatting. <code>--save-diffs DIR</code> writes the mismatching pairs for inspection.</p>
+<pre><code>npx khepri verify src/video.tsx
+✓ my-video is deterministic: 24 frames pixel-identical across independent renders</code></pre>
+
+    <nav class="pager" aria-label="Previous and next page"><a href="index.html">← Getting started</a><a href="adapters.html">React, HTML, vanilla →</a></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

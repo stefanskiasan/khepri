@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Rendering · Khepri</title>
+<meta name="description" content="Khepri CLI reference: render, check, verify, formats, sizes, motion blur, transparency, parallel rendering and caching.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html">Getting started</a></li><li><a href="concepts.html">Time &amp; determinism</a></li><li><a href="adapters.html">React, HTML, vanilla</a></li><li><a href="rendering.html" aria-current="page">Rendering</a></li><li><a href="agents.html">Claude Code &amp; MCP</a></li><li><a href="security.html">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>Rendering</h1>
+    <p class="lede">One CLI for rendering, linting and proving determinism. The entry can be a <code>.tsx</code>, <code>.ts</code> or <code>.html</code> file, or a bundle directory.</p>
+
+    <h2 id="render">khepri render</h2>
+<pre><code>npx khepri render &lt;entry&gt; -o out/video.mp4
+  --props &#x27;{&quot;title&quot;:&quot;Hi&quot;}&#x27;      # validated by the schema
+  --frames 0-89                 # partial render
+  --size 9:16 | all             # one of the composition&#x27;s sizes, or all of them
+  --format mp4|prores|webm|gif|png   # default from the extension (.mp4 .mov .webm .gif, directory → png)
+  --transparent                 # alpha (prores .mov, webm, gif, png)
+  --motion-blur 8 --shutter 180 # true motion blur from 8 sub-frames
+  --crf 18                      # H.264 quality (lower is better)
+  --loudness -14|-23|off        # audio normalisation (LUFS)
+  -j 4                          # parallel pages; --chunks 4 = parallel browsers
+  --cache .khepri-cache         # reuse identical segments</code></pre>
+
+    <h2 id="formats">Formats</h2>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Format</th><th scope="col">Use it for</th></tr></thead><tbody><tr><td>H.264 MP4 (BT.709, AAC)</td><td>the web, social platforms, everything</td></tr><tr><td>ProRes 4444 <code>.mov</code> with alpha</td><td>video editors</td></tr><tr><td>VP9 <code>.webm</code> with alpha</td><td>transparent video on the web</td></tr><tr><td>GIF</td><td>READMEs and chat</td></tr><tr><td>PNG sequence + <code>audio.wav</code></td><td>compositing pipelines</td></tr></tbody></table></div>
+<pre><code>npx khepri render src/video.tsx -o out/clip.mov --transparent --motion-blur 8   # ProRes 4444 with alpha
+npx khepri render src/video.tsx -o out/clip.mp4 --size all                     # 16:9, 9:16 and 1:1</code></pre>
+    <p>Audio from video and audio elements is mixed offline and normalised to −14 LUFS by default (two-pass EBU R128).</p>
+
+    <h2 id="check">khepri check</h2>
+    <p>Draws sampled frames and measures the rendered layout: text partly outside the frame, text clipped by an <code>overflow: hidden</code> parent, text too small to read and, for 9:16, text under typical TikTok, Reels and Shorts UI. Fully visible text that is cut off is an error; text that is moving or fading is reported as a warning, because it is usually a transition.</p>
+<pre><code>npx khepri check src/video.tsx [--size 9:16] [--json] [--strict] [--min-font 24]</code></pre>
+
+    <h2 id="other">verify, info, studio</h2>
+<pre><code>npx khepri verify src/video.tsx     # determinism proof (see Time &amp; determinism)
+npx khepri info   src/video.tsx     # fps, duration, sizes as JSON
+npx khepri studio src/video.tsx --open</code></pre>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Symptom</th><th scope="col">Fix</th></tr></thead><tbody><tr><td><code>blocked N network request(s)</code></td><td>an asset comes from the internet; download it into the project and import it</td></tr><tr><td><code>timer(s) created during setup are still pending</code></td><td>a <code>setTimeout</code>/<code>setInterval</code> survived setup; derive the animation from the frame</td></tr><tr><td><code>hold "…" was not released</code></td><td>something never loaded; check the path or import</td></tr><tr><td>text looks different on another machine</td><td>embed the font (<code>loadInter</code> / <code>loadFont</code>)</td></tr><tr><td><code>verify</code> mismatch</td><td>state carried across frames, <code>Date</code>, unseeded randomness or locale-dependent formatting</td></tr><tr><td>video element is invisible</td><td>give its container a size</td></tr></tbody></table></div>
+
+    <nav class="pager" aria-label="Previous and next page"><a href="adapters.html">← React, HTML, vanilla</a><a href="agents.html">Claude Code &amp; MCP →</a></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

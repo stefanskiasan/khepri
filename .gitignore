@@ -8,3 +8,5 @@ out/
 dist-packages/
 *.cdx.json
 .claude/worktrees/
+.site-build/
+_site/

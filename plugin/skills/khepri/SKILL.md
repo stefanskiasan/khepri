@@ -15,7 +15,15 @@ it. The same input always produces the same pixels. You write a
 npm create khepri@latest my-video                        # React template (default)
 npm create khepri@latest my-video -- --template html     # plain HTML + CSS
 npm create khepri@latest my-video -- --template vanilla  # canvas / DOM in TypeScript
+# ready-made React videos to adapt (see references/react.md, "Starter templates"):
+npm create khepri@latest my-video -- --template captions # vertical clip, word-by-word captions
+npm create khepri@latest my-video -- --template promo    # 15 s product promo, 16:9 + 9:16
+npm create khepri@latest my-video -- --template chart    # animated bar + line chart from data
 ```
+
+If the request matches one of these (captions/talking head, product promo,
+chart/data video), start from that template and change its props/copy
+instead of writing from scratch.
 
 Inside a project, `npx khepri …` and `npm run …` use the project's own CLI.
 **Never run a bare `npx khepri` outside a Khepri project** — the unscoped npm
