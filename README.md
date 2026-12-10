@@ -8,7 +8,7 @@ Khepri turns code into video. Write compositions in **React, plain HTML/CSS
 (+ GSAP) or vanilla TypeScript/Canvas**; Khepri renders them frame-exactly
 through a small, auditable **Rust engine** — and AI agents can drive it.
 
-> **Status: 0.1 (alpha).** macOS, Linux and Windows (x64, no WSL needed). APIs may still
+> **Status: 0.3 (alpha).** macOS, Linux and Windows (x64, no WSL needed). APIs may still
 > change. See the [roadmap](docs/ARCHITEKTUR.md#5-fahrplan).
 
 ## Quick start

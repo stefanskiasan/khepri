@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# One run per tag at a time; never cancel a release half-way.
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: FFmpeg (${{ matrix.target }})
@@ -29,6 +34,10 @@ jobs:
           # Cross-compiled with mingw-w64; smoke-tested on Windows below.
           - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, cross: x86_64-w64-mingw32 }
     runs-on: ${{ matrix.os }}
+    # Matrix values reach scripts via the environment, never by template expansion.
+    env:
+      TARGET: ${{ matrix.target }}
+      CROSS: ${{ matrix.cross }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +59,7 @@ jobs:
       - name: Build (Windows, static, cross-compiled)
         if: matrix.cross
         run: |
-          docker run --rm -e CROSS=${{ matrix.cross }} -v "$PWD:/w" -w /w ubuntu:24.04 sh -c '
+          docker run --rm -e CROSS -v "$PWD:/w" -w /w ubuntu:24.04 sh -c '
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
               build-essential mingw-w64 libz-mingw-w64-dev nasm perl pkgconf git curl ca-certificates xz-utils
@@ -76,13 +85,13 @@ jobs:
         run: |
           set -eu
           mkdir dist
-          exe=${{ matrix.cross && '.exe' || '' }}
+          exe=""; [ -n "$CROSS" ] && exe=.exe
           for b in ffmpeg ffprobe; do
-            gzip -9 -n -c out/$b$exe > dist/$b-${{ matrix.target }}.gz
+            gzip -9 -n -c out/$b$exe > dist/$b-$TARGET.gz
             if command -v sha256sum >/dev/null; then s=$(sha256sum out/$b$exe | cut -d' ' -f1); else s=$(shasum -a 256 out/$b$exe | cut -d' ' -f1); fi
-            echo "$s" > dist/$b-${{ matrix.target }}.sha256
+            echo "$s" > dist/$b-$TARGET.sha256
           done
-          if [ "${{ matrix.target }}" = x86_64-unknown-linux-gnu ]; then tar -C out -cf dist/ffmpeg-sources.tar sources; fi
+          if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then tar -C out -cf dist/ffmpeg-sources.tar sources; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ffmpeg-${{ matrix.target }}
@@ -116,11 +125,14 @@ jobs:
           out/ffprobe.exe -v error -show_entries stream=codec_name -of csv=p=0 t.mp4 | grep -q h264
 
   release:
+    name: GitHub release
     if: startsWith(github.ref, 'refs/tags/ffmpeg-')
     needs: [build, smoke-windows]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # create the GitHub release and upload its assets
+      id-token: write # sign the build provenance attestations (Sigstore)
+      attestations: write # store them on GitHub (verify: gh attestation verify)
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -140,6 +152,12 @@ jobs:
             console.log(out);'
           rm -f *.sha256
           sha256sum * > SHA256SUMS
+      - name: Build provenance (signed)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.gz
+            dist/ffmpeg-sources.tar
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

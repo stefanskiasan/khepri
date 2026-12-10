@@ -1,0 +1,33 @@
+# cargo-deny policy, enforced in CI: known vulnerabilities, licenses that
+# would conflict with Apache-2.0, and dependencies from anywhere but crates.io.
+
+[graph]
+all-features = true
+
+[advisories]
+# Any RustSec advisory (vulnerability, unmaintained, unsound, yanked) fails.
+yanked = "deny"
+
+[licenses]
+# Permissive licenses compatible with distributing Khepri under Apache-2.0.
+allow = [
+  "Apache-2.0",
+  "MIT",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace-internal path dependencies are not wildcards in practice.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

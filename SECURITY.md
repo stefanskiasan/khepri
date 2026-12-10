@@ -34,9 +34,11 @@ These are guarantees. Breaking one is a security bug:
      endpoints**; video frames are only decoded for files inside the bundle.
    These properties are covered by `packages/cli/test/studio.test.ts`.
 4. **Downloaded binaries are verified.** `khepri browser install` checks the
-   pinned chrome-headless-shell against a SHA-256 in the source. FFmpeg is
-   currently taken from the system (`KHEPRI_FFMPEG` or `PATH`) and run with
-   protocol/format whitelists; a pinned, verified FFmpeg build is planned.
+   pinned chrome-headless-shell against a SHA-256 in the source. The CLI
+   verifies the engine and Khepri's pinned static FFmpeg build against SHA-256
+   hashes shipped inside the npm package before running them (a system FFmpeg
+   is only used with `KHEPRI_SYSTEM_FFMPEG=1` or when no pinned build exists).
+   FFmpeg runs with protocol/format whitelists.
 5. **No telemetry** and no license phone-home.
 6. **Normal renders never use a browser profile with logins.** `khepri capture`
    against an external browser (e.g. BrowserOS) is explicit and never executes
@@ -47,5 +49,14 @@ These are guarantees. Breaking one is a security bug:
 - No `postinstall`/install scripts in Khepri packages; `ignore-scripts=true`.
 - New dependency versions must be ≥ 7 days old (`min-release-age`).
 - CI actions are pinned to commit SHAs; CI tokens are read-only.
-- Releases (planned): npm trusted publishing (OIDC), SLSA provenance,
-  CycloneDX SBOM, Sigstore-signed engine binaries.
+- CI checks every commit: `cargo deny` (RustSec advisories, licenses, only
+  crates.io), `npm audit`, and `zizmor` for the workflows themselves.
+- Releases are built only by GitHub Actions from a protected tag and published
+  to npm via Trusted Publishing (OIDC, no stored token), after a maintainer's
+  approval in the protected `npm` environment. Every npm package carries an
+  npm provenance attestation.
+- Release assets (engines, tarballs, SBOMs) carry Sigstore-signed build
+  provenance: `gh attestation verify <file> --repo stefanskiasan/khepri`.
+- Each release ships CycloneDX SBOMs for the npm packages and the engine.
+- The only `unsafe` Rust is one documented Win32 call (making a pipe handle
+  inheritable for Chrome on Windows); all other crates forbid `unsafe`.

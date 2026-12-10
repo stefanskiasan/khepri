@@ -6,3 +6,4 @@ dist/
 out/
 .khepri-cache/
 dist-packages/
+*.cdx.json

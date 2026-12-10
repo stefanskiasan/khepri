@@ -196,6 +196,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri-video/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+| **M8: Windows nativ** ✅ (10.12.2026, v0.3.0) | CDP-Pipe über vererbte Handles (`--remote-debugging-io-pipes`), Windows-Engine, FFmpeg per mingw-w64, Windows-Ende-zu-Ende-Test in CI | Windows x64 ohne WSL |
 
 ## 5a. Erkenntnisse aus der Umsetzung
 
@@ -289,7 +290,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 
 1. ~~Laufzeit~~ → **entschieden:** Rust-Engine plus TypeScript-SDK (Node 22+ für SDK und Tooling).
 2. ~~Chrome-Steuerung~~ → **entschieden:** eigener schlanker CDP-Client in Rust (`khepri-cdp`).
-3. **npm-Scope:** `@khepri-video/*` ist frei (das Paket `khepri` ohne Scope ist vergeben). Org reservieren und GitHub-Org klären.
+3. **npm-Scope:** ✅ `@khepri-video/*` gehört dem Projekt (das Paket `khepri` ohne Scope gehört jemand anderem; deshalb nie `npx khepri` außerhalb eines Projekts).
 4. **Bundler für React- und TS-Kompositionen:** esbuild (minimal) oder Vite (Studio mit HMR). *Empfehlung: esbuild im Renderer, Vite im Studio.*
 
 ## 7. Quellen (Auswahl)

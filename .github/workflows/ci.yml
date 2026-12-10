@@ -33,6 +33,22 @@ jobs:
       - run: cargo clippy --manifest-path engine/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo test --manifest-path engine/Cargo.toml --locked
 
+  security:
+    name: Supply-chain checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust dependencies (cargo-deny — advisories, licenses, sources)
+        run: |
+          cargo install cargo-deny --locked --version 0.22.3
+          cargo deny --manifest-path engine/Cargo.toml check
+      - name: npm dependencies (known vulnerabilities)
+        run: npm audit --audit-level=low
+      - name: GitHub workflows (zizmor)
+        run: pipx run zizmor==1.33.1 --offline --min-severity=low .github/workflows
+
   sdk:
     name: TypeScript SDK (Node ${{ matrix.node }})
     strategy:
