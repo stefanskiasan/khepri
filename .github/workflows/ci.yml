@@ -146,35 +146,43 @@ jobs:
           echo "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  kubectl" | sha256sum -c
           chmod +x kind kubectl
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # The runner keeps Ubuntu's restriction on unprivileged user namespaces ON;
-      # Khepri's AppArmor profile grants them to the worker only.
+      # Part 1 runs with Ubuntu's restriction on unprivileged user namespaces ON;
+      # Khepri's AppArmor profiles grant them only to its own browser/worker.
       - name: Load the AppArmor profiles (restriction stays on)
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns
           sudo apparmor_parser -r -W cloud/apparmor-khepri          # worker pods
-          sudo apparmor_parser -r -W scripts/apparmor-khepri-chrome # the local browser (info, comparison render)
+          sudo apparmor_parser -r -W scripts/apparmor-khepri-chrome # the local browser
           sudo grep -E 'khepri-(worker|chrome)' /sys/kernel/security/apparmor/profiles
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - run: npm ci --ignore-scripts
       - name: Worker image (this commit's engine, pinned FFmpeg)
         run: cloud/build-image.sh --engine engine/target/release/khepri -t khepri-worker:ci
+      - name: Hardened worker with the restriction on (AppArmor + seccomp, no capabilities, read-only)
+        run: |
+          set -euo pipefail
+          npm run khepri -- bundle examples/hello/video.ts -o "$RUNNER_TEMP/b"
+          out=$(tar -C "$RUNNER_TEMP/b" -c . | docker run --rm -i --security-opt apparmor=khepri-worker \
+            --security-opt seccomp="$PWD/cloud/seccomp-khepri.json" --cap-drop=ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:exec --user 10001:10001 khepri-worker:ci \
+            sh -c 'cat /proc/self/attr/current; mkdir /tmp/b && tar x -C /tmp/b && /opt/khepri/khepri render /tmp/b -o /tmp/o.mp4 --frames 0-29' 2>&1 | tr '\r' '\n' | grep -v '^rendering')
+          echo "$out"
+          echo "$out" | grep -q '^khepri-worker (enforce)'
+          echo "$out" | grep -q '✓ hello-khepri'
+      # kind's containerd runs inside a container and therefore never enforces
+      # AppArmor, so the cluster part runs with the restriction off (like the
+      # other CI jobs); seccomp, NetworkPolicy and the pod hardening still apply.
+      - name: Allow user namespaces for the kind cluster
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Cluster
         run: |
           kind create cluster --name khepri --config cloud/kind.yaml --wait 120s
           kind load docker-image khepri-worker:ci --name khepri
-          # kind nodes don't mount securityfs; the kubelet needs it to see (and
-          # enforce) the host's AppArmor profiles.
-          docker exec khepri-control-plane sh -c 'mountpoint -q /sys/kernel/security || mount -t securityfs securityfs /sys/kernel/security'
-          docker exec khepri-control-plane sh -c 'cat /sys/module/apparmor/parameters/enabled; grep khepri /sys/kernel/security/apparmor/profiles'
-          # containerd caches "AppArmor supported?" at startup: restart it too.
-          docker exec khepri-control-plane systemctl restart containerd
-          docker exec khepri-control-plane systemctl restart kubelet
-          kubectl wait --for=condition=Ready node --all --timeout=120s
       - name: Render on 3 pods and compare with a local render
         run: |
           set -euo pipefail
           npm run khepri -- cloud render examples/react/video.tsx --image khepri-worker:ci --chunks 3 \
-            --cpu 500m --memory 1Gi --disk 2Gi --apparmor localhost/khepri-worker -o cloud.mp4
+            --cpu 500m --memory 1Gi --disk 2Gi -o cloud.mp4
           npm run khepri -- render examples/react/video.tsx -o local.mp4
           test -z "$(kubectl get pods,networkpolicy -l khepri.video/run -o name)" || { echo "pods left behind"; exit 1; }
           ff="$HOME/.cache/khepri/ffmpeg/$(node -p "require('./packages/cli/src/ffmpeg.json').release")/ffmpeg"
