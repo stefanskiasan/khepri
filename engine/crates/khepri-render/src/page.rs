@@ -282,6 +282,12 @@ impl Page {
         Ok(v.as_array().cloned().unwrap_or_default())
     }
 
+    /// Named sequences and captions the composition declared (`null` if the
+    /// adapter predates them).
+    pub fn timeline_manifest(&self) -> Result<Value, RenderError> {
+        self.evaluate("window.__khepri.timeline ?? null", FRAME_TIMEOUT)
+    }
+
     fn check(&self) -> Result<(), RenderError> {
         match lock(&self.state).errors.first() {
             Some(e) => Err(RenderError::Page(e.clone())),

@@ -14,6 +14,7 @@
 //! (`clock.js`) before any page script runs.
 
 mod blend;
+pub mod otio;
 mod page;
 pub mod segment;
 pub mod serve;
@@ -134,6 +135,8 @@ pub struct RenderOptions {
     pub segment: bool,
     /// Content-addressed segment cache directory (segment mode only).
     pub cache: Option<PathBuf>,
+    /// Also write an OpenTimelineIO timeline of the render here (see [`otio`]).
+    pub otio: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +149,8 @@ pub struct RenderReport {
     pub audio: Option<AudioReport>,
     /// Served from the segment cache without rendering.
     pub cached: bool,
+    /// The OpenTimelineIO file written, if requested.
+    pub otio: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -442,6 +447,19 @@ fn validate_format(opts: &RenderOptions) -> Result<(), RenderError> {
             "segments must be mp4, prores or webm (they are joined by stream copy)".into(),
         ));
     }
+    if opts.otio.is_some() && opts.segment {
+        return Err(RenderError::Invalid(
+            "--otio describes a finished render; it cannot be combined with --segment / --chunks"
+                .into(),
+        ));
+    }
+    if let Some(otio) = &opts.otio {
+        if otio == &opts.output {
+            return Err(RenderError::Invalid(
+                "--otio must not be the video output itself".into(),
+            ));
+        }
+    }
     if opts.cache.is_some() && !opts.segment {
         return Err(RenderError::Invalid(
             "--cache works with --segment / --chunks".into(),
@@ -555,6 +573,7 @@ fn from_cache(
         blocked_requests: vec![],
         audio: None,
         cached: true,
+        otio: None,
     }))
 }
 
@@ -654,11 +673,15 @@ pub fn render(
                 &manifests,
                 cache_entry.as_deref(),
             )?;
-            return Ok((meta, total, n, None));
+            return Ok((meta, total, n, None, None));
         }
         let clips = collect_clips(&root, &manifests, offset)?;
         let audio = finish_audio(opts, &clips, seconds, &video_tmp, &audio_tmp)?;
-        Ok((meta, total, n, audio))
+        let timeline = match opts.otio {
+            Some(_) => Some(Timeline::collect(&pages, range, clips)?),
+            None => None,
+        };
+        Ok((meta, total, n, audio, timeline))
     })();
 
     let blocked = engine.blocked();
@@ -666,15 +689,24 @@ pub fn render(
     let _ = std::fs::remove_file(&video_tmp);
     let _ = std::fs::remove_file(&audio_tmp);
     match result {
-        Ok((meta, frames, concurrency, audio)) => Ok(RenderReport {
-            meta,
-            frames,
-            concurrency,
-            elapsed: started.elapsed(),
-            blocked_requests: blocked,
-            audio,
-            cached: false,
-        }),
+        Ok((meta, frames, concurrency, audio, timeline)) => {
+            // Written after the render succeeded: a failure here reports an
+            // error but keeps the finished video.
+            let otio = match (&opts.otio, timeline) {
+                (Some(path), Some(t)) => Some(write_otio(opts, path, &root, &meta, t)?),
+                _ => None,
+            };
+            Ok(RenderReport {
+                meta,
+                frames,
+                concurrency,
+                elapsed: started.elapsed(),
+                blocked_requests: blocked,
+                audio,
+                cached: false,
+                otio,
+            })
+        }
         Err(e) => {
             match opts.format {
                 OutputFormat::Video(_) => {
@@ -688,6 +720,105 @@ pub fn render(
             Err(e)
         }
     }
+}
+
+/// What a render saw, for the OTIO export.
+struct Timeline {
+    range: Range<u64>,
+    /// Audio clips, already shifted to the rendered window.
+    clips: Vec<khepri_audio::Clip>,
+    /// `window.__khepri.timeline` of every page.
+    markers: Vec<Value>,
+}
+
+impl Timeline {
+    fn collect(
+        pages: &[page::Page],
+        range: Range<u64>,
+        clips: Vec<khepri_audio::Clip>,
+    ) -> Result<Self, RenderError> {
+        let markers = pages
+            .iter()
+            .map(page::Page::timeline_manifest)
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            range,
+            clips,
+            markers,
+        })
+    }
+}
+
+/// Writes the `.otio` for a finished render and copies the audio sources it
+/// references into `<otio>.media/` (only paths at or below the `.otio`'s
+/// folder are written).
+fn write_otio(
+    opts: &RenderOptions,
+    path: &Path,
+    root: &Path,
+    meta: &Meta,
+    t: Timeline,
+) -> Result<PathBuf, RenderError> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)
+        .map_err(|e| RenderError::Invalid(format!("cannot create {}: {e}", parent.display())))?;
+    let dir = parent
+        .canonicalize()
+        .map_err(|e| RenderError::Invalid(format!("{}: {e}", parent.display())))?;
+    let output = opts
+        .output
+        .canonicalize()
+        .map_err(|e| RenderError::Invalid(format!("{}: {e}", opts.output.display())))?;
+    let video_url = otio::url_path(&otio::relative(&dir, &output)?);
+    let video = match opts.format {
+        OutputFormat::Video(_) => otio::VideoRef::File(video_url),
+        OutputFormat::PngSequence => otio::VideoRef::Pngs {
+            base: format!("{video_url}/"),
+            start_frame: t.range.start,
+        },
+    };
+    let file_name = |p: &Path| {
+        p.file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    };
+    let media = otio::media_dir(&dir.join(file_name(path)));
+    let ffprobe = khepri_encode::video::find_ffprobe(&opts.ffmpeg);
+    let mut audio = Vec::new();
+    for c in &t.clips {
+        let rel = otio::copy_into(root, &c.path, &media)?;
+        audio.push(otio::AudioItem {
+            name: otio::display_name(&file_name(&c.path)),
+            url: otio::url_path(&Path::new(&file_name(&media)).join(rel)),
+            start: c.start,
+            trim_start: c.trim_start,
+            duration: c.duration,
+            available: ffprobe
+                .as_deref()
+                .and_then(|p| otio::probe_seconds(p, &c.path)),
+            volume: c.volume,
+            fade_in: c.fade_in,
+            fade_out: c.fade_out,
+        });
+    }
+    let (sequences, captions) = otio::parse_markers(&t.markers);
+    let r = meta.fps.as_rational();
+    let doc = otio::build(&otio::Doc {
+        id: meta.id.clone(),
+        fps: (r.numer(), r.denom()),
+        width: meta.width,
+        height: meta.height,
+        range: t.range,
+        video_name: file_name(&output),
+        video,
+        audio,
+        sequences,
+        captions,
+    });
+    otio::write(path, &doc)?;
+    Ok(path.to_path_buf())
 }
 
 #[derive(Debug, Clone)]

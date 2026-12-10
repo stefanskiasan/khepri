@@ -4,6 +4,7 @@
  */
 
 import type { AudioClip } from './audio.ts';
+import type { TimelineMarkers } from './timeline.ts';
 
 export const PAGE_PROTOCOL = 1 as const;
 
@@ -30,6 +31,8 @@ export interface KhepriPage {
   seek(frame: number, subframe?: number): Promise<void>;
   /** Declared audio clips with absolute `src` URLs (read after rendering). */
   readonly audio?: readonly AudioClip[];
+  /** Declared named sequences and captions (read after rendering, for OTIO export). */
+  readonly timeline?: TimelineMarkers;
 }
 
 declare global {

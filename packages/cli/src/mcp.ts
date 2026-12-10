@@ -77,6 +77,11 @@ export const TOOLS = [
         transparent: { type: 'boolean' },
         motionBlur: { type: 'integer', minimum: 1, maximum: 64, description: 'Sub-frames per frame' },
         frames: { type: 'string', pattern: '^\\d+-\\d+$', description: 'Inclusive frame range A-B' },
+        otio: {
+          type: 'boolean',
+          description: 'Also write an OpenTimelineIO timeline (<output>.otio) for editors like DaVinci Resolve: video, audio clips, named sequences, captions',
+        },
+        otioOutput: { type: 'string', description: 'Path of the .otio file inside the workspace (implies otio)' },
       },
       required: ['entry', 'output'],
     },
@@ -112,6 +117,20 @@ function commonArgs(a: Json): string[] {
   if (a.props !== undefined) out.push('--props', JSON.stringify(a.props));
   if (typeof a.size === 'string' || typeof a.size === 'number') out.push('--size', String(a.size));
   return out;
+}
+
+/**
+ * The engine's --otio flag for khepri_render: next to the output by default,
+ * or an explicit .otio path that must stay inside the workspace (its media
+ * folder, <file>.otio.media/, is created next to it).
+ */
+export function otioArg(root: string, a: Json): string | undefined {
+  if (a.otioOutput !== undefined) {
+    const path = insideRoot(root, a.otioOutput, 'otioOutput');
+    if (!/\.otio$/i.test(path)) throw new McpError('otioOutput must end in .otio');
+    return `--otio=${path}`;
+  }
+  return a.otio === true ? '--otio' : undefined;
 }
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
@@ -152,11 +171,13 @@ export async function callTool(root: string, name: string, a: Json): Promise<Too
       });
     case 'khepri_render': {
       const output = insideRoot(root, a.output, 'output') + (String(a.output).endsWith('/') ? sep : '');
+      const otio = otioArg(root, a);
       return withBundle(root, a.entry, async (dir) => {
         const args = ['render', dir, '-o', output, ...commonArgs(a)];
         if (a.transparent === true) args.push('--transparent');
         if (a.motionBlur !== undefined) args.push('--motion-blur', String(a.motionBlur));
         if (typeof a.frames === 'string') args.push('--frames', a.frames);
+        if (otio) args.push(otio);
         const r = await runEngine(args);
         return text(r.stderr, r.code !== 0);
       });

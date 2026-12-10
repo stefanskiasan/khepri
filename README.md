@@ -57,12 +57,22 @@ incl. TikTok/Reels safe areas), `khepri_render`, `khepri_verify`,
 npx khepri render src/video.tsx -o out/video.mp4 --props '{"title":"Hi"}'
 npx khepri render src/video.tsx -o out/clip.mov --transparent --motion-blur 8   # ProRes 4444 with alpha
 npx khepri render src/video.tsx -o out/clip.mp4 --size all                     # 16:9, 9:16 and 1:1
+npx khepri render src/video.tsx -o out/video.mp4 --otio                        # + out/video.otio for editors
 npx khepri check  src/video.tsx --size 9:16                                    # layout lint
 npx khepri verify src/video.tsx                                                # proves pixel-identical re-renders
 ```
 
 Formats: H.264 MP4 · ProRes 4444 (alpha) · VP9 WebM (alpha) · GIF · PNG
 sequence. Audio is mixed offline and normalised to −14 LUFS.
+
+`--otio [file.otio]` also writes an [OpenTimelineIO](https://opentimeline.io)
+timeline, so the render opens as an editable timeline in DaVinci Resolve,
+Premiere (via OTIO adapters) or the OTIO tools: a video track with the
+rendered file, one audio track per overlapping layer with every audio clip
+(source, in-point, offset, duration; volume and fades as metadata), named
+sequences (`<Sequence name="Intro">`, `data-name` in HTML) as timeline markers
+and captions (`<Captions>`) as clip markers. Times are exact frame counts,
+paths are relative, and the audio sources are copied to `<file>.otio.media/`.
 
 ## Developing Khepri
 

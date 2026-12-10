@@ -25,6 +25,9 @@ COMMANDS:
             --chunks <N>          Render as N parallel segments (separate browsers), then join
             --segment             Write a video-only segment + <output>.json (for `concat`)
             --cache <DIR>         Reuse segments with identical content (bundle, props, options)
+            --otio [FILE.otio]    Also write an OpenTimelineIO timeline (video, audio clips,
+                                  named sequences, captions) [default: <output>.otio];
+                                  audio sources are copied to <FILE>.otio.media/
     concat <SEG>... -o <FILE> --bundle <DIR>
                           Join segments rendered anywhere (stream copy) and mix the audio
     verify <BUNDLE_DIR>   Prove frames are reproducible (two fresh browsers,
@@ -233,11 +236,13 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
     let mut segment = false;
     let mut cache: Option<PathBuf> = None;
     let mut chunks: Option<usize> = None;
+    let mut otio: Option<Option<PathBuf>> = None;
     while let Some(arg) = parser.next().map_err(err)?.map(Arg::own) {
         if common.take(&arg, parser)? {
             continue;
         }
         match arg {
+            Arg::Long(l) if l == "otio" => otio = Some(parse_otio(parser)?),
             Arg::Short('o') => output = parser.value().map_err(err)?.into(),
             Arg::Long(l) if l == "output" => output = parser.value().map_err(err)?.into(),
             Arg::Short('j') => {
@@ -310,6 +315,10 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         .ok_or_else(|| khepri_encode::EncodeError::NotFound.to_string())?;
     let format = format.unwrap_or_else(|| infer_format(&output));
     let motion_blur = blur_samples.map(|samples| khepri_render::MotionBlur { samples, shutter });
+    if otio.is_some() && (chunks.is_some() || segment) {
+        return Err("--otio cannot be combined with --chunks / --segment".into());
+    }
+    let otio = otio.map(|p| p.unwrap_or_else(|| default_otio(&output)));
 
     let base = khepri_render::RenderOptions {
         source,
@@ -323,6 +332,7 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         motion_blur,
         segment,
         cache,
+        otio,
     };
     if let Some(n) = chunks {
         render_chunked(&base, n)?;
@@ -332,6 +342,36 @@ fn cmd_render(parser: &mut lexopt::Parser) -> Res {
         render_one(&base)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `--otio`, `--otio=FILE` or `--otio FILE.otio` (a following value is only
+/// taken when it ends in `.otio`, so `--otio <bundle>` keeps working).
+fn parse_otio(parser: &mut lexopt::Parser) -> Result<Option<PathBuf>, String> {
+    let value = match parser.optional_value() {
+        Some(v) => Some(v),
+        None => parser.raw_args().map_err(err)?.next_if(|a| {
+            let a = a.to_string_lossy();
+            !a.starts_with('-') && a.to_ascii_lowercase().ends_with(".otio")
+        }),
+    };
+    match value {
+        Some(v) if v.is_empty() => Err("--otio= needs a file name".into()),
+        Some(v) => Ok(Some(PathBuf::from(v))),
+        None => Ok(None),
+    }
+}
+
+/// `out.mp4` → `out.otio`; a PNG directory `frames/` → `frames.otio`.
+fn default_otio(output: &std::path::Path) -> PathBuf {
+    let s = output.to_string_lossy();
+    let trimmed = s.trim_end_matches(['/', '\\']);
+    let base = PathBuf::from(if trimmed.is_empty() { "out" } else { trimmed });
+    if s.len() != trimmed.len() {
+        let mut name = base.as_os_str().to_owned();
+        name.push(".otio");
+        return PathBuf::from(name);
+    }
+    base.with_extension("otio")
 }
 
 /// Output format from the file name: `.mov` → ProRes, `.webm`, `.gif`, a
@@ -598,6 +638,12 @@ fn render_all_sizes(base: &khepri_render::RenderOptions) -> Result<(), String> {
         };
         let mut opts = base.clone();
         opts.source.size = Some(label.clone());
+        opts.otio = base.otio.as_ref().map(|o| {
+            let stem = o
+                .file_stem()
+                .map_or_else(|| "out".into(), |s| s.to_string_lossy().into_owned());
+            o.with_file_name(format!("{stem}-{suffix}.otio"))
+        });
         opts.output = file;
         eprintln!("— size {label} → {}", opts.output.display());
         render_one(&opts)?;
@@ -644,6 +690,9 @@ fn render_one(opts: &khepri_render::RenderOptions) -> Result<(), String> {
             ),
             _ => eprintln!("♪ {} audio clip(s) mixed (loudness unchanged)", a.clips),
         }
+    }
+    if let Some(otio) = &report.otio {
+        eprintln!("⧉ timeline → {} (OpenTimelineIO)", otio.display());
     }
     print_blocked(&report.blocked_requests);
     Ok(())
@@ -802,7 +851,21 @@ fn cmd_browser(parser: &mut lexopt::Parser) -> Res {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_frames;
+    use super::{default_otio, parse_frames};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn otio_defaults_next_to_the_output() {
+        assert_eq!(
+            default_otio(Path::new("out/v.mp4")),
+            PathBuf::from("out/v.otio")
+        );
+        assert_eq!(
+            default_otio(Path::new("frames/")),
+            PathBuf::from("frames.otio")
+        );
+        assert_eq!(default_otio(Path::new("clip")), PathBuf::from("clip.otio"));
+    }
 
     #[test]
     fn frames_are_inclusive() {

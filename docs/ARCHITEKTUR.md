@@ -195,7 +195,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
 | **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
-| **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri-video/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
+| **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber offen) | `@khepri-video/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 | **M8: Windows nativ** ✅ (10.12.2026, v0.3.0) | CDP-Pipe über vererbte Handles (`--remote-debugging-io-pipes`), Windows-Engine, FFmpeg per mingw-w64, Windows-Ende-zu-Ende-Test in CI | Windows x64 ohne WSL |
 
 ## 5a. Erkenntnisse aus der Umsetzung
@@ -284,7 +284,8 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Cache | `--cache DIR`: Segmente unter SHA-256 über jedes Bundle-Byte, Props, Optionen, Engine- und Chrome-Version. Identische Renderings dauern 0,5 s, geänderte Props treffen den Cache nicht. |
 | Layout-Prüfung | `khepri check` misst das gerenderte DOM: Text außerhalb des Bildes oder abgeschnitten (Fehler, wenn statisch und voll sichtbar; Warnung bei Bewegung oder Ausblendung, erkannt über das vorherige Bild), zu kleine Schrift, Safe-Areas bei 9:16. `--json`, `--strict`, Exit 1 bei Fehlern. |
 | Agents | `khepri mcp` (siehe `docs/MCP.md`): info, frame (als Bild), check, verify, render. Nur innerhalb des Workspace. |
-| Offen | Treiber für AWS Lambda, Kubernetes und Cloud Run (das Protokoll steht, Zugangsdaten zum Testen fehlen), OpenTimelineIO-Export, Prüfung durch Vision-Modelle innerhalb von `check` |
+| OpenTimelineIO | `render --otio [datei.otio]` (MCP: `otio`/`otioOutput`) schreibt nach dem Render eine Timeline (Timeline.1/Stack.1/Track.1/Clip.2): Videospur mit der gerenderten Datei (bzw. `ImageSequenceReference` bei PNG), Audiospuren mit jedem genutzten Clip (Quelle, In-Punkt, Versatz, Dauer per ffprobe begrenzt; Lautstärke und Fades als Metadaten), benannte Sequenzen (`<Sequence name>`, `data-name`, `markSequence`) als Stack-Marker, Untertitel (`<Captions>`, `markCaptions`) als Clip-Marker. Ganze Bildzahlen bei der Kompositions-Bildrate, sortierte Schlüssel, nur relative URLs; die Audioquellen werden nach `<datei>.otio.media/` kopiert, weil das Bundle temporär ist. Geprüft mit der offiziellen OTIO-Bibliothek (0.18.1). |
+| Offen | Treiber für AWS Lambda, Kubernetes und Cloud Run (das Protokoll steht, Zugangsdaten zum Testen fehlen), Prüfung durch Vision-Modelle innerhalb von `check` |
 
 ## 6. Offene Entscheidungen
 

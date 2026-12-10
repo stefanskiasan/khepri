@@ -17,6 +17,15 @@ export { PAGE_PROTOCOL, type KhepriPage, type PageMeta } from './page.ts';
 export { hold, withHold, holdsSettled, openHolds, HoldTimeoutError, type HoldOptions } from './hold.ts';
 export { audio, audioClips, type AudioClip } from './audio.ts';
 export {
+  markSequence,
+  markCaptions,
+  timelineMarkers,
+  type SequenceMarker,
+  type CaptionMarker,
+  type TimelineMarkers,
+  type MarkCaptionsOptions,
+} from './timeline.ts';
+export {
   parseSubtitles,
   fromWhisperJson,
   estimateWords,
