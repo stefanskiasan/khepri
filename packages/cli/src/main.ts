@@ -22,6 +22,8 @@ USAGE:
   khepri info   <entry|bundle-dir>                                 metadata as JSON
   khepri bundle <entry> -o <dir> [--player]   (--player: embeddable in <khepri-player>)
   khepri studio <entry> [--open]              live preview, scrubbing, props editing
+  khepri cloud render <entry> --image <ref> [--chunks N] [-o out.mp4] [--namespace NS] [--context C]
+                                              render segments on Kubernetes pods (kubectl), join locally
   khepri mcp                                  MCP server (stdio) for AI agents, limited to the current folder
   khepri browser install|path
 
@@ -80,6 +82,12 @@ async function main(argv: string[]): Promise<number> {
       await bundleAny(resolve(entry), resolve(out), rest.includes('--player'));
       console.error(`✓ bundled → ${resolve(out)}`);
       return 0;
+    }
+    case 'cloud': {
+      if (rest[0] !== 'render') throw new Error('usage: khepri cloud render <entry> --image <ref> [--chunks N] [-o out.mp4]');
+      const { cloudRender, parseCloudArgs } = await import('./cloud.ts');
+      const opts = parseCloudArgs(rest.slice(1));
+      return await cloudRender(opts, await ready(), (e, o) => bundleAny(e, o));
     }
     case 'mcp': {
       const { serveMcp } = await import('./mcp.ts');

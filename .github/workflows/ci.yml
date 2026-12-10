@@ -120,6 +120,55 @@ jobs:
           done
           (cd app-react && npm run typecheck)
 
+  cloud:
+    name: Cloud render on Kubernetes (kind, hardened pods)
+    needs: [engine, sdk]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Tools (kind, kubectl — pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"; cd "$RUNNER_TEMP/bin"
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "$(curl -fsSL https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64.sha256sum | cut -d' ' -f1)  kind" | sha256sum -c
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl
+          echo "$(curl -fsSL https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl.sha256)  kubectl" | sha256sum -c
+          chmod +x kind kubectl
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # The runner keeps Ubuntu's restriction on unprivileged user namespaces ON;
+      # Khepri's AppArmor profile grants them to the worker only.
+      - name: Load the AppArmor profile (restriction stays on)
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo apparmor_parser -r -W cloud/apparmor-khepri
+          sudo grep khepri-worker /sys/kernel/security/apparmor/profiles
+      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+      - run: npm ci --ignore-scripts
+      - name: Worker image (this commit's engine, pinned FFmpeg)
+        run: cloud/build-image.sh --engine engine/target/release/khepri -t khepri-worker:ci
+      - name: Cluster
+        run: |
+          kind create cluster --name khepri --config cloud/kind.yaml --wait 120s
+          kind load docker-image khepri-worker:ci --name khepri
+      - name: Render on 3 pods and compare with a local render
+        run: |
+          set -euo pipefail
+          npm run khepri -- cloud render examples/react/video.tsx --image khepri-worker:ci --chunks 3 \
+            --cpu 500m --memory 1Gi --disk 2Gi --apparmor localhost/khepri-worker -o cloud.mp4
+          npm run khepri -- render examples/react/video.tsx -o local.mp4
+          test -z "$(kubectl get pods,networkpolicy -l khepri.video/run -o name)" || { echo "pods left behind"; exit 1; }
+          ff="$HOME/.cache/khepri/ffmpeg/$(node -p "require('./packages/cli/src/ffmpeg.json').release")/ffmpeg"
+          psnr=$("$ff" -hide_banner -i cloud.mp4 -i local.mp4 -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p' | tail -1)
+          echo "PSNR cloud vs local: $psnr dB"
+          [ "$psnr" = inf ] || awk -v p="$psnr" 'BEGIN { exit !(p > 45) }'
+          "$ff" -hide_banner -i cloud.mp4 2>&1 | grep -q 'Audio: aac'
+
   e2e-windows:
     name: End-to-end render (${{ matrix.os }}, no WSL)
     needs: [engine, sdk]

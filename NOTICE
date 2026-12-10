@@ -30,3 +30,8 @@ Software that Khepri downloads or uses but does not ship
   Apache-2.0. A system FFmpeg can be used instead via KHEPRI_FFMPEG.
 * GSAP is an optional dependency of one example only and is installed by the
   user under GreenSock's Standard License; it is not part of Khepri.
+
+cloud/seccomp-khepri.json is generated from Docker's default seccomp profile
+(moby/profiles, Apache-2.0, Copyright Docker, Inc.); cloud/apparmor-khepri is
+based on containerd's default AppArmor profile (Apache-2.0, Copyright The
+containerd Authors). Both are modified as described in cloud/README.md.
