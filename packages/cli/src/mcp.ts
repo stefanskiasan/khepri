@@ -9,9 +9,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { bundleAny } from './bundle.ts';
 import { ready } from './engine.ts';
@@ -47,6 +47,33 @@ export function realInsideRoot(root: string, p: unknown, what: string): string {
   }
   if (!real.startsWith(realRoot + sep)) throw new McpError(`${what} "${String(p)}" is outside the workspace ${root}`);
   return real;
+}
+
+/**
+ * Like `insideRoot` for a path that will be written: the deepest folder that
+ * already exists must still be inside the workspace after following
+ * symlinks, and the path itself must not be a symlink.
+ */
+export function writableInsideRoot(root: string, p: unknown, what: string): string {
+  const abs = insideRoot(root, p, what);
+  if (lstatOk(abs) && lstatSync(abs).isSymbolicLink()) throw new McpError(`${what} "${String(p)}" is a symlink`);
+  // Walk up to the deepest folder that exists (never above the workspace).
+  let probe = abs;
+  while (probe !== root && !existsSync(probe)) probe = dirname(probe);
+  if (!existsSync(probe)) return abs; // nothing exists yet, so nothing can be a symlink
+  const realRoot = realpathSync(root);
+  const real = realpathSync(probe);
+  if (real !== realRoot && !real.startsWith(realRoot + sep)) throw new McpError(`${what} "${String(p)}" is outside the workspace ${root} (via a symlink)`);
+  return abs;
+}
+
+function lstatOk(p: string): boolean {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** `--lut` / `--hdr` engine arguments, validated before anything runs. */
@@ -140,10 +167,11 @@ async function runEngine(args: string[]): Promise<{ code: number; stdout: string
 }
 
 async function withBundle<T>(root: string, entry: unknown, fn: (dir: string) => Promise<T>): Promise<T> {
-  const abs = insideRoot(root, entry, 'entry');
+  const abs = realInsideRoot(root, entry, 'entry');
   const dir = mkdtempSync(join(tmpdir(), 'khepri-mcp-'));
   try {
-    await bundleAny(abs, dir);
+    // Imports may not leave the workspace either (checked after symlinks).
+    await bundleAny(abs, dir, false, [realpathSync(root)]);
     return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -164,7 +192,7 @@ function commonArgs(a: Json): string[] {
  */
 export function otioArg(root: string, a: Json): string | undefined {
   if (a.otioOutput !== undefined) {
-    const path = insideRoot(root, a.otioOutput, 'otioOutput');
+    const path = writableInsideRoot(root, a.otioOutput, 'otioOutput');
     if (!/\.otio$/i.test(path)) throw new McpError('otioOutput must end in .otio');
     return `--otio=${path}`;
   }
@@ -208,7 +236,7 @@ export async function callTool(root: string, name: string, a: Json): Promise<Too
         return text(r.stderr, r.code !== 0);
       });
     case 'khepri_render': {
-      const output = insideRoot(root, a.output, 'output') + (String(a.output).endsWith('/') ? sep : '');
+      const output = writableInsideRoot(root, a.output, 'output') + (String(a.output).endsWith('/') ? sep : '');
       const otio = otioArg(root, a);
       const color = colorArgs(root, a);
       return withBundle(root, a.entry, async (dir) => {

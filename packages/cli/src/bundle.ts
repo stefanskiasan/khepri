@@ -3,7 +3,7 @@
  * with their assets, and player bundles for <khepri-player>/the studio.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,67 @@ const ASSET_EXTENSIONS = [
   '.json5', '.txt', '.bin', '.wasm',
 ];
 
+/**
+ * The folder a composition may import from: the nearest npm workspace root
+ * above the entry (monorepos), else the nearest folder with a package.json,
+ * else the entry's own folder. Imports that resolve elsewhere — after
+ * following symlinks — are refused, so a composition can never pull files
+ * from the rest of the disk into its bundle (and from there into a video).
+ */
+export function projectRoot(entry: string): string {
+  let nearest: string | undefined;
+  for (let dir = dirname(resolve(entry)); ; dir = dirname(dir)) {
+    const pkg = join(dir, 'package.json');
+    if (existsSync(pkg)) {
+      nearest ??= dir;
+      try {
+        if ((JSON.parse(readFileSync(pkg, 'utf8')) as { workspaces?: unknown }).workspaces) return dir;
+      } catch {
+        // unreadable package.json: not a workspace root
+      }
+    }
+    if (dirname(dir) === dir) return nearest ?? dirname(resolve(entry));
+  }
+}
+
+const real = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+/** Throws unless `path` (after symlinks) is inside one of `roots`. */
+export function assertInside(roots: string[], path: string, what: string): void {
+  const p = real(path);
+  if (!roots.some((r) => p === r || p.startsWith(r + sep))) {
+    throw new Error(`${what} resolves outside the project (${p}); compositions may only use files inside ${roots.join(' or ')}`);
+  }
+}
+
+/** esbuild guard: every file an import resolves to must be inside `roots`. */
+export function containPlugin(roots: string[]): Plugin {
+  const realRoots = roots.map(real);
+  return {
+    name: 'khepri-contain',
+    setup(b) {
+      b.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.kind === 'entry-point' || (args.pluginData as { khepriInner?: boolean } | undefined)?.khepriInner) return undefined;
+        const spec = args.path.replace(/\?worker$/, '');
+        const r = await b.resolve(spec, { kind: args.kind, resolveDir: args.resolveDir, importer: args.importer, pluginData: { khepriInner: true } });
+        if (r.errors.length || r.external || !r.path || r.namespace !== 'file') return undefined;
+        try {
+          assertInside(realRoots, r.path, `import "${args.path}" in ${relative(process.cwd(), args.importer) || args.importer}`);
+        } catch (e) {
+          return { errors: [{ text: (e as Error).message }] };
+        }
+        return undefined;
+      });
+    },
+  };
+}
+
 /** An installed engine (no download); see engine.ts for the full lookup. */
 export function engineBinary(): string {
   const found = findEngine();
@@ -37,14 +98,19 @@ export function engineBinary(): string {
  * importing bundle and yields its URL: `new Worker(url)`. The engine injects
  * the virtual clock into every dedicated worker; see docs/ARCHITEKTUR.md.
  */
-export function workerPlugin(outputDir: string): Plugin {
+export function workerPlugin(outputDir: string, roots: string[]): Plugin {
   return {
     name: 'khepri-worker',
     setup(b) {
-      b.onResolve({ filter: /\?worker$/ }, (args) => ({
-        path: resolve(args.resolveDir, args.path.slice(0, -'?worker'.length)),
-        namespace: 'khepri-worker',
-      }));
+      b.onResolve({ filter: /\?worker$/ }, (args) => {
+        const path = resolve(args.resolveDir, args.path.slice(0, -'?worker'.length));
+        try {
+          assertInside(roots.map(real), path, `worker "${args.path}"`);
+        } catch (e) {
+          return { errors: [{ text: (e as Error).message }] };
+        }
+        return { path, namespace: 'khepri-worker' };
+      });
       b.onLoad({ filter: /.*/, namespace: 'khepri-worker' }, async (args) => {
         const result = await build({
           entryPoints: [args.path],
@@ -56,7 +122,8 @@ export function workerPlugin(outputDir: string): Plugin {
           target: 'chrome130',
           logLevel: 'silent',
           legalComments: 'none',
-          plugins: [workerPlugin(outputDir)],
+          // Same guard inside the worker's own build.
+          plugins: [containPlugin(roots), workerPlugin(outputDir, roots)],
         });
         const code = result.outputFiles[0]!.contents;
         const name = `${basename(args.path).replace(/\.[cm]?[jt]sx?$/i, '')}-${createHash('sha256').update(code).digest('hex').slice(0, 8)}.js`;
@@ -72,7 +139,8 @@ export function workerPlugin(outputDir: string): Plugin {
   };
 }
 
-async function bundle(entry: string, outDir: string, player = false): Promise<void> {
+async function bundle(entry: string, outDir: string, player: boolean, roots: string[]): Promise<void> {
+  assertInside(roots.map(real), entry, 'the entry');
   const result = await build({
     entryPoints: [entry],
     outfile: join(outDir, 'main.js'),
@@ -87,7 +155,7 @@ async function bundle(entry: string, outDir: string, player = false): Promise<vo
     // Assets become files inside the bundle (served by the engine, offline).
     loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
     assetNames: 'assets/[name]-[hash]',
-    plugins: [workerPlugin(outDir)],
+    plugins: [containPlugin(roots), workerPlugin(outDir, roots)],
   });
   for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
   writeFileSync(join(outDir, 'index.html'), player ? withPlayerRuntime(INDEX_HTML) : INDEX_HTML);
@@ -101,9 +169,12 @@ const isInline = (ref: string) => /^(data:|blob:|#|javascript:)/i.test(ref) || r
  * assets are copied (never from outside the HTML's folder), remote URLs are
  * reported (rendering is offline), and the @khepri-video/html runtime is injected.
  */
-async function bundleHtml(entry: string, outDir: string, player = false): Promise<void> {
+async function bundleHtml(entry: string, outDir: string, player: boolean, roots: string[]): Promise<void> {
+  assertInside(roots.map(real), entry, 'the entry');
   const baseDir = dirname(entry);
-  const inside = (abs: string) => abs === baseDir || abs.startsWith(baseDir + sep);
+  const realBase = real(baseDir);
+  // Textually inside the folder, and still inside after following symlinks.
+  const inside = (abs: string) => (abs === baseDir || abs.startsWith(baseDir + sep)) && (real(abs) === realBase || real(abs).startsWith(realBase + sep));
   const copied = new Set<string>();
 
   const copyAsset = (ref: string, fromDir: string, what: string): void => {
@@ -146,7 +217,9 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
   for (const m of html.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) copyAsset(m[2]!, baseDir, 'url() in the HTML');
 
   const runtime = fileURLToPath(import.meta.resolve('@khepri-video/html/runtime'));
-  for (const { abs, out } of [...scripts, { abs: runtime, out: join(outDir, '__khepri', 'html-runtime.js') }]) {
+  // Khepri's own runtime may live outside the project (e.g. a global CLI).
+  const runtimeRoots = [...roots, packagesRoot(runtime)];
+  for (const { abs, out, own } of [...scripts.map((s) => ({ ...s, own: false })), { abs: runtime, out: join(outDir, '__khepri', 'html-runtime.js'), own: true }]) {
     const result = await build({
       entryPoints: [abs],
       outfile: out,
@@ -160,7 +233,7 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
       jsx: 'automatic',
       loader: { ...Object.fromEntries(ASSET_EXTENSIONS.map((ext) => [ext, 'file' as const])), '.srt': 'text', '.vtt': 'text' },
       assetNames: 'assets/[name]-[hash]',
-      plugins: [workerPlugin(dirname(out))],
+      plugins: [containPlugin(own ? runtimeRoots : roots), workerPlugin(dirname(out), roots)],
     });
     for (const w of result.warnings) console.warn(`khepri: warning: ${w.text}`);
   }
@@ -169,8 +242,20 @@ async function bundleHtml(entry: string, outDir: string, player = false): Promis
   writeFileSync(join(outDir, 'index.html'), player ? withPlayerRuntime(html) : html);
 }
 
-export function bundleAny(entry: string, outDir: string, player = false): Promise<void> {
-  return /\.html?$/i.test(entry) ? bundleHtml(entry, outDir, player) : bundle(entry, outDir, player);
+/** The node_modules folder (or repository) that holds Khepri's own packages. */
+function packagesRoot(file: string): string {
+  for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir)) {
+    if (basename(dir) === 'node_modules') return real(dir);
+  }
+  return real(projectRoot(file));
+}
+
+/**
+ * Bundles a composition. `roots` limits which files it may import (default:
+ * its project, see `projectRoot`); the MCP server passes its workspace.
+ */
+export function bundleAny(entry: string, outDir: string, player = false, roots: string[] = [projectRoot(entry)]): Promise<void> {
+  return /\.html?$/i.test(entry) ? bundleHtml(entry, outDir, player, roots) : bundle(entry, outDir, player, roots);
 }
 
 // Published package: dist/runtime/ (copied at build time); repository: /runtime.

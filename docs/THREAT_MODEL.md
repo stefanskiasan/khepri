@@ -80,7 +80,9 @@ pinned and updatable, but do not fix them).
 | Reading files outside the bundle | Paths are percent-decoded, `..`/absolute/backslash segments refused, canonicalized, symlinks out of the bundle refused | `serve.rs::resolve` (tested, incl. symlink test) |
 | Control of the browser via a debugging port | No port at all: CDP runs over a private pipe (fd 3/4 on Unix, inherited anonymous pipe handles on Windows) | `launch.rs` |
 | Using the user's logins | Every render uses a fresh, empty, temporary profile, deleted afterwards | `launch.rs` |
-| Page-controlled data reaching files or FFmpeg | Audio clip sources from the page are resolved only inside the bundle; OTIO sequence/caption names are serialized as JSON data; media copies refuse destinations outside their folder | `lib.rs::collect_clips`, `otio.rs` |
+| Page-controlled data reaching files or FFmpeg | Audio clip sources from the page are resolved only inside the bundle; OTIO sequence/caption names are serialized as JSON data; media copies create folders one level at a time and refuse symlinked folders | `lib.rs::collect_clips`, `otio.rs` |
+| Overwriting user files through symlinks planted in a project (e.g. `out/.x.tmp -> ~/.bashrc`) | The engine never writes through a symlink: every output, temp file, frame, sidecar, timeline and cache copy is written to a new file with an unpredictable name (`create_new`) and renamed into place, which replaces a link instead of following it | `lib.rs::write_replace`, `copy_replace`, `sibling` (regression test) |
+| Pulling host files into the bundle (`import '../../secret.txt'`, `?worker`, symlinks) | Every import esbuild resolves — also inside worker builds — must lie inside the project root after following symlinks; HTML assets likewise | `bundle.ts::containPlugin`, `assertInside` (tests) |
 | Hostile media / LUT files attacking parsers | FFmpeg runs as a separate process with protocol and format whitelists; `.cube` LUTs are parsed by Khepri with size, count and finiteness limits and never reach an FFmpeg filtergraph | `khepri-encode`, `color.rs` (fuzz-style malformed-input tests) |
 | Resource exhaustion (disk, CPU) | Bounded channels and audio padding (`apad=whole_dur` + `-t`), timeouts on page operations, hold/timer checks | `khepri-render`, `khepri-audio` |
 
@@ -93,7 +95,7 @@ workers (B5) or another isolated environment.
 
 | Threat | Control |
 |---|---|
-| Paths outside the workspace (`../`, absolute paths, symlinks) | Every path argument goes through `insideRoot` (and `realpath` for inputs such as LUTs); outputs must stay inside the folder the MCP server was started in |
+| Paths outside the workspace (`../`, absolute paths, symlinks) | Every path argument goes through `insideRoot`; inputs (entry, LUT) are checked again after `realpath`; outputs (`writableInsideRoot`) must not be symlinks and their deepest existing folder must resolve inside the workspace; bundling is limited to the workspace |
 | Option injection into the engine | Arguments are built as arrays, typed and validated against the tool schema; no shell is involved |
 | The agent fetching an unrelated package | Project `.mcp.json` uses `npx --no-install khepri mcp`; docs never recommend a bare `npx khepri` outside a project |
 | stdout corruption of the protocol | Downloads and installs log to stderr only |
@@ -136,8 +138,13 @@ arguments built as arrays; namespace, context, image and profile names are
 validated. Everything a pod returns is treated as untrusted: size limits on
 segments and sidecars, sidecar schema validation, segment contiguity checks,
 FFmpeg concat restricted to the `file` protocol, audio resolved only from the
-local bundle. Pods are deleted on success, failure and interruption, and end
-by themselves at their deadline.
+local bundle, sidecars compared with the exact range and format each pod was
+assigned, a size limit per segment and for the whole run, and pod output
+stripped of terminal control sequences before it is printed. Pods are deleted
+on success, failure and interruption (SIGINT, SIGTERM, SIGHUP; deletion is
+retried and a manual command printed if it fails), and end by themselves at
+their deadline. SBOM tools in the release pipeline run in a job without write
+or signing permissions.
 
 Platforms without user namespaces (e.g. AWS Lambda) are deliberately not
 supported, because Chrome could only run there with its sandbox disabled.
@@ -175,6 +182,16 @@ self-hosted fonts, a restrictive Content-Security-Policy, deployed only from
 - **Bundling** uses esbuild, which does not execute project code; but
   dependencies the user installs into their own project are their own supply
   chain (Khepri's templates disable install scripts by default).
+- **Path checks and concurrent attackers:** symlink checks on MCP inputs (e.g.
+  a LUT) happen before the engine opens the file. An attacker who can change
+  the workspace *while* a render starts could swap a path in between; the
+  engine re-checks that the LUT is a regular file and bounds what it reads.
+  Defending against a concurrent local attacker with write access to the
+  workspace is out of scope.
+- **Windows pipe handles:** while Chrome starts, its two pipe handles are
+  briefly inheritable; another process the engine starts at that instant
+  (e.g. FFmpeg in a parallel chunk) could inherit them. The effect is slower
+  crash detection (CDP timeouts still apply), not data exposure.
 
 ## 6. Keeping this document true
 
@@ -183,4 +200,6 @@ self-hosted fonts, a restrictive Content-Security-Policy, deployed only from
 - Review this file when adding a command, a server, a network access, a file
   write, a new binary, a CI workflow, or a new place where external data is
   parsed.
-- Last full review: 2026-12-10.
+- Last full review: 2026-12-10 (independent review of everything since
+  v0.3.0; one high and several medium findings fixed before release, each
+  with a regression test).

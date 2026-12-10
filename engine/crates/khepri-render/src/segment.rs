@@ -107,9 +107,9 @@ pub(crate) fn write_sidecar(
         "audio": clips,
         "color": color,
     });
-    std::fs::write(
-        sidecar(segment),
-        serde_json::to_vec_pretty(&doc).unwrap_or_default(),
+    crate::write_replace(
+        &sidecar(segment),
+        &serde_json::to_vec_pretty(&doc).unwrap_or_default(),
     )
     .map_err(|e| RenderError::Browser(format!("cannot write segment sidecar: {e}")))
 }
@@ -158,15 +158,30 @@ fn read_seg(path: &Path) -> Result<Seg, RenderError> {
         v[k].as_u64()
             .ok_or_else(|| RenderError::Invalid(format!("{}: missing {k}", side.display())))
     };
+    // Sidecars may come from other machines: refuse nonsense before any math.
+    let (start, end) = (n("start")?, n("end")?);
+    let (width, height) = (n("width")?, n("height")?);
+    let fps = (
+        v["fps"][0].as_i64().unwrap_or(0),
+        v["fps"][1].as_i64().unwrap_or(0),
+    );
+    if end <= start
+        || fps.0 <= 0
+        || fps.1 <= 0
+        || !(1..=16_384).contains(&width)
+        || !(1..=16_384).contains(&height)
+    {
+        return Err(RenderError::Invalid(format!(
+            "{}: invalid frame range, frame rate or size",
+            side.display()
+        )));
+    }
     Ok(Seg {
         path: path.to_path_buf(),
-        fps: (
-            v["fps"][0].as_i64().unwrap_or(0),
-            v["fps"][1].as_i64().unwrap_or(1),
-        ),
-        start: n("start")?,
-        end: n("end")?,
-        size: (n("width")?, n("height")?),
+        fps,
+        start,
+        end,
+        size: (width, height),
         audio: v["audio"].as_array().cloned().unwrap_or_default(),
         color: v["color"].clone(),
     })
@@ -250,6 +265,10 @@ pub fn concat(opts: &ConcatOptions) -> Result<ConcatReport, RenderError> {
             "-nostdin",
             "-protocol_whitelist",
             "file",
+            // Segments may come from other machines (cloud workers): only the
+            // concat list itself and the container formats Khepri writes.
+            "-format_whitelist",
+            "concat,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
             "-f",
             "concat",
             "-safe",
@@ -298,6 +317,32 @@ pub fn concat(opts: &ConcatOptions) -> Result<ConcatReport, RenderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostile_sidecars_are_refused() {
+        let dir = std::env::temp_dir().join(format!("khepri-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let seg = dir.join("s.mp4");
+        std::fs::write(&seg, b"").unwrap();
+        let base = json!({"khepriSegment": SIDECAR_VERSION, "fps": [30, 1], "start": 0, "end": 10, "width": 64, "height": 64});
+        let bad = [
+            ("end", json!(0)),
+            ("end", json!(-1)),
+            ("fps", json!([0, 1])),
+            ("fps", json!([30, -1])),
+            ("width", json!(0)),
+            ("height", json!(100_000)),
+        ];
+        for (k, v) in bad {
+            let mut doc = base.clone();
+            doc[k] = v.clone();
+            std::fs::write(sidecar(&seg), doc.to_string()).unwrap();
+            assert!(read_seg(&seg).is_err(), "{k}={v} accepted");
+        }
+        std::fs::write(sidecar(&seg), base.to_string()).unwrap();
+        assert!(read_seg(&seg).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn sidecar_path_appends_json() {

@@ -65,9 +65,39 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Third-party tools (cargo-cyclonedx is compiled from crates.io) run here,
+  # in a job that can neither write to the repository nor sign anything.
+  sbom:
+    name: SBOMs (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - name: npm packages and Rust engine
+        run: |
+          set -euo pipefail
+          mkdir sbom
+          npm sbom --sbom-format cyclonedx --omit dev --workspace packages/cli --workspace packages/core \
+            --workspace packages/react --workspace packages/html --workspace packages/vanilla \
+            --workspace packages/fonts --workspace packages/player > sbom/khepri-npm.cdx.json
+          cargo install cargo-cyclonedx --locked --version 0.5.10
+          cargo cyclonedx --manifest-path engine/Cargo.toml --format json --all-features
+          cp engine/crates/khepri-cli/khepri-cli.cdx.json sbom/khepri-engine.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+
   release:
     name: GitHub release
-    needs: engine
+    needs: [engine, sbom]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub release and upload its assets
@@ -106,16 +136,12 @@ jobs:
           node scripts/pack.ts --out release --mode github --checksums engine-checksums.json
           cp release/khepri-video-cli-${GITHUB_REF_NAME#v}.tgz release/khepri-cli.tgz
           cp engines/*.gz engine-checksums.json release/
-      - name: SBOMs (CycloneDX) for the npm packages and the Rust engine
-        run: |
-          set -euo pipefail
-          npm sbom --sbom-format cyclonedx --omit dev --workspace packages/cli --workspace packages/core \
-            --workspace packages/react --workspace packages/html --workspace packages/vanilla \
-            --workspace packages/fonts --workspace packages/player > release/khepri-npm.cdx.json
-          cargo install cargo-cyclonedx --locked --version 0.5.10
-          cargo cyclonedx --manifest-path engine/Cargo.toml --format json --all-features
-          cp engine/crates/khepri-cli/khepri-cli.cdx.json release/khepri-engine.cdx.json
-          (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: release
+      - name: Checksums
+        run: (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
       - name: Pack for npm (published from this artifact, so the CLI carries these engine checksums)
         run: node scripts/pack.ts --out npm --mode npm --checksums engine-checksums.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

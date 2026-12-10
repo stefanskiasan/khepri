@@ -76,10 +76,14 @@ impl Lut {
     pub fn load(path: &Path) -> Result<Self, String> {
         use std::io::Read as _;
         let name = path.display();
-        // Windows cannot open a directory as a file; give the same message everywhere.
-        // (The metadata check after opening is the one that counts.)
-        if path.is_dir() {
-            return Err(format!("--lut {name}: not a file"));
+        // Before opening: a FIFO or device would block or stream forever, and
+        // Windows cannot open a directory. (The check after opening still counts.)
+        if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+            return Err(if path.exists() {
+                format!("--lut {name}: not a file")
+            } else {
+                format!("--lut {name}: file not found")
+            });
         }
         let file = std::fs::File::open(path).map_err(|e| format!("--lut {name}: {e}"))?;
         let meta = file.metadata().map_err(|e| format!("--lut {name}: {e}"))?;

@@ -43,9 +43,12 @@ These are guarantees. Breaking one is a security bug:
    verifies the engine and Khepri's pinned static FFmpeg build against SHA-256
    hashes shipped inside the npm package before running them (a system FFmpeg
    is only used with `KHEPRI_SYSTEM_FFMPEG=1` or when no pinned build exists).
-   FFmpeg runs with protocol/format whitelists.
+   FFmpeg runs with protocol/format whitelists (also when joining segments
+   rendered on other machines).
 5. **No telemetry** and no license phone-home.
-6. **Normal renders never use a browser profile with logins.** `khepri capture`
+6. **Renders never write through symlinks** and compositions can only import
+   files from their own project (checked after following symlinks).
+7. **Normal renders never use a browser profile with logins.** `khepri capture`
    against an external browser (e.g. BrowserOS) is explicit and never executes
    composition code there.
 

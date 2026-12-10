@@ -258,7 +258,58 @@ pub(crate) fn sibling(output: &Path, suffix: &str) -> PathBuf {
     let name = output
         .file_name()
         .map_or_else(|| "out".into(), |n| n.to_string_lossy().into_owned());
-    output.with_file_name(format!(".{name}.{suffix}"))
+    // Unpredictable, so a symlink committed into a project can never be
+    // waiting at a temp path (writers would follow it).
+    output.with_file_name(format!(".{name}.{:016x}.{suffix}", unpredictable()))
+}
+
+/// 64 bits that differ per process and per call (std's randomly keyed hasher).
+fn unpredictable() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    h.write_u32(std::process::id());
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    h.finish()
+}
+
+/// Writes `bytes` to `path` without ever following a symlink at `path`: a new
+/// file (`create_new`, which refuses existing paths and links) is written next
+/// to it and renamed over it, which replaces a link instead of writing through it.
+pub(crate) fn write_replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let tmp = sibling(path, "tmp");
+    let result = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(bytes))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Copies `src` to `dest` the same way (never through a symlink at `dest`).
+pub(crate) fn copy_replace(src: &Path, dest: &Path) -> std::io::Result<()> {
+    let tmp = sibling(dest, "tmp");
+    let result = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut out| std::io::copy(&mut std::fs::File::open(src)?, &mut out))
+        .and_then(|_| std::fs::rename(&tmp, dest));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// What `produce` hands to the sink.
@@ -307,7 +358,7 @@ impl Sink {
                         blend::encode_png16(size.0, size.1, frame).map_err(RenderError::Browser)?
                     }
                 };
-                std::fs::write(dir.join(format!("frame-{index:06}.png")), png)
+                write_replace(&dir.join(format!("frame-{index:06}.png")), &png)
                     .map_err(|e| RenderError::Browser(format!("cannot write frame: {e}")))
             }
         }
@@ -433,8 +484,9 @@ pub(crate) fn finish_audio_into(
 ) -> Result<Option<AudioReport>, RenderError> {
     let place_video = || -> Result<(), RenderError> {
         if let OutputFormat::Video(_) = format {
+            // Same directory, so rename always works; it replaces a symlink at
+            // `output` instead of writing through it.
             std::fs::rename(video_tmp, output)
-                .or_else(|_| std::fs::copy(video_tmp, output).map(|_| ()))
                 .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))?;
         }
         Ok(())
@@ -462,20 +514,41 @@ pub(crate) fn finish_audio_into(
         .map(|(m, t)| khepri_audio::normalize_filter(&m, t));
     let note = match format {
         OutputFormat::Video(codec) => {
-            khepri_encode::media::mux_audio(
+            // FFmpeg would write through a symlink at `output`: mux next to it, then rename.
+            let muxed = sibling(output, &format!("mux.{}", codec.extension()));
+            let r = khepri_encode::media::mux_audio(
                 ffmpeg,
                 video_tmp,
                 audio_tmp,
                 filter.as_deref(),
                 seconds,
                 codec,
-                output,
-            )?;
+                &muxed,
+            )
+            .map_err(RenderError::from)
+            .and_then(|()| {
+                std::fs::rename(&muxed, output)
+                    .map_err(|e| RenderError::Browser(format!("cannot write output: {e}")))
+            });
+            if r.is_err() {
+                let _ = std::fs::remove_file(&muxed);
+            }
+            r?;
             None
         }
         OutputFormat::PngSequence => {
             let wav = output.join("audio.wav");
-            khepri_audio::write_wav(ffmpeg, audio_tmp, filter.as_deref(), seconds, &wav)?;
+            let tmp = sibling(&wav, "tmp.wav");
+            let r = khepri_audio::write_wav(ffmpeg, audio_tmp, filter.as_deref(), seconds, &tmp)
+                .map_err(RenderError::from)
+                .and_then(|()| {
+                    std::fs::rename(&tmp, &wav)
+                        .map_err(|e| RenderError::Browser(format!("cannot write audio.wav: {e}")))
+                });
+            if r.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            r?;
             Some(format!("audio written to {}", wav.display()))
         }
     };
@@ -674,8 +747,8 @@ fn store_segment(
         if let Some(dir) = entry.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::copy(output, entry);
-        let _ = std::fs::copy(segment::sidecar(output), segment::sidecar(entry));
+        let _ = copy_replace(output, entry);
+        let _ = copy_replace(&segment::sidecar(output), &segment::sidecar(entry));
     }
     Ok(())
 }
@@ -1097,8 +1170,8 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let mut save = |frame: u64, kind: &'static str, a: &[u8], b: &[u8]| {
         if let Some(dir) = &opts.save_diffs {
             let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(dir.join(format!("frame-{frame}-{kind}-a.png")), a);
-            let _ = std::fs::write(dir.join(format!("frame-{frame}-{kind}-b.png")), b);
+            let _ = write_replace(&dir.join(format!("frame-{frame}-{kind}-a.png")), a);
+            let _ = write_replace(&dir.join(format!("frame-{frame}-{kind}-b.png")), b);
         }
         mismatches.push(Mismatch { frame, kind });
     };
@@ -1122,6 +1195,32 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_never_follow_a_planted_symlink() {
+        let dir = std::env::temp_dir().join(format!("khepri-symlink-{}", unpredictable()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep me").unwrap();
+        // A project could commit `out/video.otio -> ~/.bashrc`.
+        let out = dir.join("video.otio");
+        std::os::unix::fs::symlink(&victim, &out).unwrap();
+        write_replace(&out, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "new");
+        assert!(!std::fs::symlink_metadata(&out).unwrap().is_symlink());
+        // Same for copies (cache, OTIO media).
+        let src = dir.join("src.bin");
+        std::fs::write(&src, "data").unwrap();
+        let copy = dir.join("copy.bin");
+        std::os::unix::fs::symlink(&victim, &copy).unwrap();
+        copy_replace(&src, &copy).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        // Temp names are unpredictable.
+        assert_ne!(sibling(&out, "tmp"), sibling(&out, "tmp"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn samples_include_ends_and_are_sorted() {

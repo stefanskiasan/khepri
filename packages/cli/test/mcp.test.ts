@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { colorArgs, handle, insideRoot, otioArg, TOOLS } from '../src/mcp.ts';
+import { colorArgs, handle, insideRoot, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
 
 const root = '/work/space';
 
@@ -87,4 +87,23 @@ test('khepri_render: OTIO export is opt-in and stays inside the workspace', asyn
   const r = (await handle(root, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'khepri_render', arguments: { entry: 'v.ts', output: 'out.mp4', otioOutput: '/etc/cut.otio' } } }, '0.0.1')) as any;
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /outside the workspace/);
+});
+
+test('render outputs cannot escape the workspace through symlinks', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'khepri-mcp-out-')));
+  try {
+    const ws = join(base, 'ws');
+    const outside = join(base, 'outside');
+    mkdirSync(ws);
+    mkdirSync(outside);
+    symlinkSync(outside, join(ws, 'exports'));
+    symlinkSync(join(outside, 'x.mp4'), join(ws, 'link.mp4'));
+    assert.throws(() => writableInsideRoot(ws, 'exports/video.mp4', 'output'), /outside the workspace/);
+    assert.throws(() => writableInsideRoot(ws, 'exports/new/deeper/v.otio', 'otioOutput'), /outside the workspace/);
+    assert.throws(() => writableInsideRoot(ws, 'link.mp4', 'output'), /symlink/);
+    assert.throws(() => writableInsideRoot(ws, '../outside/v.mp4', 'output'), /outside the workspace/);
+    assert.equal(writableInsideRoot(ws, 'out/new/video.mp4', 'output'), join(ws, 'out/new/video.mp4'));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bundleAny } from '../src/bundle.ts';
+import { bundleAny, projectRoot } from '../src/bundle.ts';
 
 test('?worker imports become separate worker scripts inside the bundle', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'khepri-bundle-worker-'));
@@ -25,5 +25,38 @@ test('?worker imports become separate worker scripts inside the bundle', async (
     assert.ok(existsSync(join(out, 'index.html')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compositions cannot import files from outside their project', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'khepri-bundle-contain-'));
+  try {
+    const secret = join(base, 'secret.txt');
+    writeFileSync(secret, 'TOP-SECRET');
+    const proj = join(base, 'proj');
+    mkdirSync(proj);
+    writeFileSync(join(proj, 'package.json'), '{"name":"p","private":true}');
+    const out = join(proj, 'out');
+    const cases: Record<string, string> = {
+      relative: "import s from '../secret.txt';\nconsole.log(s);\n",
+      worker: "import u from '../secret.txt?worker';\nconsole.log(u);\n",
+      absolute: `import s from ${JSON.stringify(secret)};\nconsole.log(s);\n`,
+      symlink: "import s from './link.txt';\nconsole.log(s);\n",
+    };
+    symlinkSync(secret, join(proj, 'link.txt'));
+    for (const [name, code] of Object.entries(cases)) {
+      writeFileSync(join(proj, `${name}.ts`), code);
+      await assert.rejects(bundleAny(join(proj, `${name}.ts`), out), /outside the project/, name);
+    }
+    // Inside the project is fine.
+    writeFileSync(join(proj, 'data.txt'), 'ok');
+    writeFileSync(join(proj, 'fine.ts'), "import s from './data.txt';\nconsole.log(s);\n");
+    await bundleAny(join(proj, 'fine.ts'), out);
+    // HTML assets: a symlink in the folder that points out is refused.
+    writeFileSync(join(proj, 'index.html'), '<img src="link.txt">');
+    await assert.rejects(bundleAny(join(proj, 'index.html'), join(proj, 'out2')), /outside the composition folder/);
+    assert.equal(projectRoot(join(proj, 'fine.ts')), proj);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
   }
 });

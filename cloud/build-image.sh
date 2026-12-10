@@ -4,7 +4,9 @@
 #   cloud/build-image.sh [--engine <path-to-linux-khepri>] [--platform linux/amd64,linux/arm64] [-t tag] [--push|--load]
 #
 # Without --engine, the engine of this checkout's version is downloaded from
-# the GitHub release and checked against the release's engine-checksums.json;
+# the GitHub release and checked against the SHA-256 shipped inside the
+# published npm package @khepri-video/cli (which carries npm provenance), so
+# a tampered GitHub release alone cannot change what goes into the image;
 # FFmpeg is downloaded from the pinned release in packages/cli/src/ffmpeg.json
 # and checked against the SHA-256 recorded there. Nothing unverified enters
 # the image.
@@ -36,6 +38,13 @@ fetch() { # url sha dest
 }
 
 rm -rf "$HERE/dist"
+SUMS=""
+if [ -z "$ENGINE" ]; then
+  tmp=$(mktemp -d)
+  (cd "$tmp" && npm pack --silent "@khepri-video/cli@$VERSION" >/dev/null && tar xzf ./*.tgz package/dist/engine-checksums.json)
+  SUMS=$(cat "$tmp/package/dist/engine-checksums.json")
+  rm -rf "$tmp"
+fi
 FF_RELEASE=$(node -p "require('$ROOT/packages/cli/src/ffmpeg.json').release")
 for platform in $(echo "$PLATFORM" | tr ',' ' '); do
   arch=${platform#linux/}
@@ -49,8 +58,7 @@ for platform in $(echo "$PLATFORM" | tr ',' ' '); do
     [ "$(echo "$PLATFORM" | tr ',' '\n' | wc -l)" -eq 1 ] || { echo "--engine only works with one platform" >&2; exit 2; }
     cp "$ENGINE" "$HERE/dist/$arch/khepri"
   else
-    sums=$(curl -fsSL "https://github.com/$REPO/releases/download/v$VERSION/engine-checksums.json")
-    want=$(echo "$sums" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0))['$target'])")
+    want=$(echo "$SUMS" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0))['$target'])")
     fetch "https://github.com/$REPO/releases/download/v$VERSION/khepri-engine-$target.gz" "$want" "$HERE/dist/$arch/khepri"
   fi
   want=$(node -p "require('$ROOT/packages/cli/src/ffmpeg.json').checksums['$target'].ffmpeg")

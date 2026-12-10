@@ -19,13 +19,15 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createWriteStream, mkdtempSync, rmSync } from 'node:fs';
+import { createWriteStream, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 
 export const DEFAULT_IMAGE = 'ghcr.io/stefanskiasan/khepri-worker';
 const WORKER = '/opt/khepri/khepri';
 const MAX_SEGMENT_BYTES = 8 * 1024 ** 3;
+/** Everything all pods of one run may send back together. */
+const MAX_RUN_BYTES = 32 * 1024 ** 3;
 const MAX_SIDECAR_BYTES = 1024 ** 2;
 /** Render options forwarded to every worker (each takes one value). */
 const FORWARDED = ['--props', '--crf', '--size', '--seed', '--motion-blur', '--shutter'];
@@ -216,8 +218,16 @@ function run(k: Kubectl, args: string[], opts: { input?: string; timeoutMs?: num
   return r.stdout;
 }
 
+/** Pod output is untrusted: strip terminal control sequences before printing it. */
+export const clean = (text: string): string => text.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+
+/** Shared byte budget for one run. */
+interface Budget {
+  left: number;
+}
+
 /** Runs kubectl with stdin from `feed` (a child's stdout) and/or stdout into a file (size-limited). */
-function stream(k: Kubectl, args: string[], io: { feed?: NodeJS.ReadableStream; out?: string; limit?: number }): Promise<string> {
+function stream(k: Kubectl, args: string[], io: { feed?: NodeJS.ReadableStream; out?: string; limit?: number; budget?: Budget }): Promise<string> {
   return new Promise((done, fail) => {
     const child = spawn(k.bin, [...k.base, ...args], { stdio: [io.feed ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     let stderr = '';
@@ -227,18 +237,25 @@ function stream(k: Kubectl, args: string[], io: { feed?: NodeJS.ReadableStream; 
     });
     if (io.feed && child.stdin) io.feed.pipe(child.stdin);
     const file = io.out ? createWriteStream(io.out) : undefined;
+    let over = false;
     child.stdout?.on('data', (c: Buffer) => {
+      if (over) return;
       bytes += c.length;
-      if (io.limit && bytes > io.limit) {
+      if (io.budget) io.budget.left -= c.length;
+      if ((io.limit && bytes > io.limit) || (io.budget && io.budget.left < 0)) {
+        over = true;
         child.kill();
-        fail(new Error(`output of kubectl ${args.slice(0, 3).join(' ')} exceeds ${io.limit} bytes`));
+        file?.destroy();
+        fail(new Error(`output of kubectl ${args.slice(0, 3).join(' ')} exceeds its size limit`));
         return;
       }
       file?.write(c);
     });
     child.on('error', fail);
     child.on('close', (code) => {
-      const finish = () => (code === 0 ? done(stderr) : fail(new Error(`kubectl ${args.slice(0, 3).join(' ')} … exited ${code}: ${stderr.trim().split('\n').slice(-6).join('\n')}`)));
+      if (over) return;
+      const finish = () =>
+        code === 0 ? done(stderr) : fail(new Error(`kubectl ${args.slice(0, 3).join(' ')} … exited ${code}: ${clean(stderr.trim().split('\n').slice(-6).join('\n'))}`));
       if (file) file.end(finish);
       else finish();
     });
@@ -254,22 +271,31 @@ export async function cloudRender(o: CloudOptions, engine: string, bundle: (entr
   const dir = join(work, 'bundle');
   const runId = randomBytes(5).toString('hex');
   let created = false;
+  const deleteArgs = [...k.base, 'delete', 'pod,networkpolicy', '-l', `${LABEL}=${runId}`, '--ignore-not-found', '--wait=false'];
   const cleanup = () => {
     if (!created) return;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (spawnSync(k.bin, deleteArgs, { stdio: 'ignore', timeout: 60_000 }).status === 0) {
+        created = false;
+        return;
+      }
+    }
+    // Pods also end by themselves at their deadline; say how to remove them now.
+    console.error(`⚠ could not delete the worker pods of run ${runId}. Remove them with:\n    kubectl ${deleteArgs.join(' ')}`);
     created = false;
-    spawnSync(k.bin, [...k.base, 'delete', 'pod,networkpolicy', '-l', `${LABEL}=${runId}`, '--ignore-not-found', '--wait=false'], { stdio: 'ignore' });
   };
   const onSignal = () => {
     cleanup();
+    rmSync(work, { recursive: true, force: true });
     process.exit(130);
   };
-  process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const sig of signals) process.once(sig, onSignal);
   try {
     await bundle(resolve(o.entry), dir);
     const info = spawnSync(engine, ['info', dir, ...forwardedFor('info', o.forwarded)], { encoding: 'utf8' });
     if (info.status !== 0) throw new Error(`could not read the composition: ${info.stderr}`);
-    const meta = JSON.parse(info.stdout) as { durationInFrames: number };
+    const meta = JSON.parse(info.stdout) as { durationInFrames: number; fps: [number, number]; width: number; height: number };
     const [a, b] = o.frames ? [o.frames[0], o.frames[1] + 1] : [0, meta.durationInFrames];
     if (b > meta.durationInFrames) throw new Error(`--frames ends after the composition (${meta.durationInFrames} frames)`);
     const ranges = split(a, b, o.chunks);
@@ -291,6 +317,7 @@ export async function cloudRender(o: CloudOptions, engine: string, bundle: (entr
     }
 
     const ext = extname(o.output).toLowerCase();
+    const budget: Budget = { left: MAX_RUN_BYTES };
     const segments = await Promise.all(
       ranges.map(async ([s, e], i) => {
         const pod = podName(runId, i);
@@ -301,8 +328,9 @@ export async function cloudRender(o: CloudOptions, engine: string, bundle: (entr
         const remote = `/tmp/out/segment${ext}`;
         await stream(k, ['exec', pod, '-c', 'render', '--', WORKER, 'render', '/tmp/b', '--segment', '--frames', `${s}-${e - 1}`, '-o', remote, ...o.forwarded], {});
         const local = join(work, `segment-${String(i).padStart(4, '0')}${ext}`);
-        await stream(k, ['exec', pod, '-c', 'render', '--', 'cat', remote], { out: local, limit: MAX_SEGMENT_BYTES });
-        await stream(k, ['exec', pod, '-c', 'render', '--', 'cat', `${remote}.json`], { out: `${local}.json`, limit: MAX_SIDECAR_BYTES });
+        await stream(k, ['exec', pod, '-c', 'render', '--', 'cat', remote], { out: local, limit: MAX_SEGMENT_BYTES, budget });
+        await stream(k, ['exec', pod, '-c', 'render', '--', 'cat', `${remote}.json`], { out: `${local}.json`, limit: MAX_SIDECAR_BYTES, budget });
+        checkSidecar(readFileSync(`${local}.json`, 'utf8'), { start: s, end: e, fps: meta.fps, width: meta.width, height: meta.height }, i);
         console.error(`  ✓ segment ${i}: frames ${s}–${e - 1}`);
         return local;
       }),
@@ -313,10 +341,33 @@ export async function cloudRender(o: CloudOptions, engine: string, bundle: (entr
     return r.status ?? 1;
   } finally {
     cleanup();
-    process.off('SIGINT', onSignal);
-    process.off('SIGTERM', onSignal);
+    for (const sig of signals) process.off(sig, onSignal);
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** A pod's sidecar must describe exactly the range and format it was asked for. */
+export function checkSidecar(
+  text: string,
+  want: { start: number; end: number; fps: [number, number]; width: number; height: number },
+  index: number,
+): void {
+  let v: { khepriSegment?: unknown; start?: unknown; end?: unknown; fps?: unknown; width?: unknown; height?: unknown };
+  try {
+    v = JSON.parse(text) as typeof v;
+  } catch {
+    throw new Error(`segment ${index}: the worker returned an invalid sidecar`);
+  }
+  const fps = Array.isArray(v.fps) ? v.fps : [];
+  const ok =
+    v.khepriSegment === 1 &&
+    v.start === want.start &&
+    v.end === want.end &&
+    fps[0] === want.fps[0] &&
+    fps[1] === want.fps[1] &&
+    v.width === want.width &&
+    v.height === want.height;
+  if (!ok) throw new Error(`segment ${index}: the worker returned a segment that does not match frames ${want.start}–${want.end - 1} at ${want.width}x${want.height}`);
 }
 
 /** `info` only understands --props and --size. */

@@ -702,6 +702,9 @@
       return worker;
     };
     G.Worker.prototype = NWorker.prototype;
+    // Don't hand the native constructor back through Worker.prototype.constructor
+    // (it would bypass the setup-only rule above).
+    Object.defineProperty(NWorker.prototype, 'constructor', { value: G.Worker, writable: true, configurable: true, enumerable: false });
 
     NWorker.prototype.postMessage = function postMessage(...args) {
       const rec = byWorker.get(this);

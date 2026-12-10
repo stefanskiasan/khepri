@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { manifests, parseCloudArgs, podName, split } from '../src/cloud.ts';
+import { checkSidecar, clean, manifests, parseCloudArgs, podName, split } from '../src/cloud.ts';
 
 const base = ['video.tsx', '--image', 'ghcr.io/x/khepri-worker@sha256:' + 'a'.repeat(64)];
 
@@ -51,4 +51,16 @@ test('arguments are validated (no option or shell injection into kubectl)', () =
   const o = parseCloudArgs([...base, '--props', '{"title":"x"}', '--crf', '20', '--loudness', '-23']);
   assert.deepEqual(o.forwarded, ['--props', '{"title":"x"}', '--crf', '20']);
   assert.deepEqual(o.concat, ['--loudness', '-23']);
+});
+
+test('data coming back from pods is checked', () => {
+  const want = { start: 30, end: 60, fps: [30, 1] as [number, number], width: 1920, height: 1080 };
+  const good = { khepriSegment: 1, start: 30, end: 60, fps: [30, 1], width: 1920, height: 1080 };
+  checkSidecar(JSON.stringify(good), want, 0);
+  for (const bad of [{ start: 0 }, { end: 61 }, { fps: [60, 1] }, { width: 1 }, { khepriSegment: 2 }]) {
+    assert.throws(() => checkSidecar(JSON.stringify({ ...good, ...bad }), want, 0), /does not match/);
+  }
+  assert.throws(() => checkSidecar('not json', want, 0), /invalid sidecar/);
+  // Terminal escape sequences from a pod never reach the user's terminal.
+  assert.equal(clean('ok\x1b[2J\x1b]0;evil\x07 done\r'), 'ok]0;evil done');
 });

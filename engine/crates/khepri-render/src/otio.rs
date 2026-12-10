@@ -329,8 +329,11 @@ pub fn build(doc: &Doc) -> Value {
         .sequences
         .iter()
         .filter_map(|s| {
-            let start = (s.from as i64 - first).max(0);
-            let end = (s.from.saturating_add(s.frames) as i64 - first).min(total);
+            // Page-supplied numbers: saturate instead of wrapping.
+            let from = i64::try_from(s.from).unwrap_or(i64::MAX);
+            let to = i64::try_from(s.from.saturating_add(s.frames)).unwrap_or(i64::MAX);
+            let start = from.saturating_sub(first).max(0);
+            let end = to.saturating_sub(first).min(total);
             (end > start).then_some((start, end - start, s.name.as_str()))
         })
         .collect();
@@ -552,33 +555,38 @@ pub fn copy_into(root: &Path, src: &Path, media: &Path) -> Result<PathBuf, Rende
             rel.display()
         )));
     }
-    if std::fs::symlink_metadata(media).is_ok_and(|m| !m.is_dir()) {
-        return Err(RenderError::Invalid(format!(
-            "{} exists and is not a folder",
-            media.display()
-        )));
+    // Create the folders one level at a time and refuse anything that is not
+    // a real directory (a symlinked folder could point anywhere).
+    let mut dir = media.to_path_buf();
+    let mut levels = vec![dir.clone()];
+    if let Some(parent) = rel.parent() {
+        for c in parent.components() {
+            dir.push(c);
+            levels.push(dir.clone());
+        }
+    }
+    for level in &levels {
+        match std::fs::symlink_metadata(level) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(RenderError::Invalid(format!(
+                    "{} exists and is not a folder (symlink?)",
+                    level.display()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(level).map_err(io("cannot create", level))?;
+            }
+            Err(e) => return Err(io("cannot open", level)(e)),
+        }
     }
     let dest = media.join(rel);
-    let parent = dest.parent().unwrap_or(media);
-    std::fs::create_dir_all(parent).map_err(io("cannot create", parent))?;
-    let media_real = media.canonicalize().map_err(io("cannot open", media))?;
-    let parent_real = parent.canonicalize().map_err(io("cannot open", parent))?;
-    if !parent_real.starts_with(&media_real) {
-        return Err(RenderError::Invalid(format!(
-            "{} leaves {} (symlink?)",
-            dest.display(),
-            media.display()
-        )));
-    }
-    if std::fs::symlink_metadata(&dest).is_ok() {
-        std::fs::remove_file(&dest).map_err(io("cannot replace", &dest))?;
-    }
-    std::fs::copy(src, &dest).map_err(io("cannot copy to", &dest))?;
+    crate::copy_replace(src, &dest).map_err(io("cannot copy to", &dest))?;
     Ok(rel.to_path_buf())
 }
 
-/// Writes `doc` to `path` atomically (temp file + rename, so an existing
-/// symlink at `path` is replaced rather than followed).
+/// Writes `doc` to `path` atomically, never through a symlink (neither at
+/// `path` nor at the temp file: see [`crate::write_replace`]).
 ///
 /// # Errors
 /// I/O failures.
@@ -586,12 +594,8 @@ pub fn write(path: &Path, doc: &Value) -> Result<(), RenderError> {
     let mut text = serde_json::to_string_pretty(doc)
         .map_err(|e| RenderError::Invalid(format!("cannot serialize OTIO: {e}")))?;
     text.push('\n');
-    let tmp = crate::sibling(path, "tmp");
-    std::fs::write(&tmp, text).map_err(io("cannot write", &tmp))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        RenderError::Invalid(format!("cannot write {}: {e}", path.display()))
-    })
+    crate::write_replace(path, text.as_bytes())
+        .map_err(|e| RenderError::Invalid(format!("cannot write {}: {e}", path.display())))
 }
 
 #[cfg(test)]
