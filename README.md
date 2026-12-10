@@ -64,6 +64,36 @@ npx khepri verify src/video.tsx                                                #
 Formats: H.264 MP4 · ProRes 4444 (alpha) · VP9 WebM (alpha) · GIF · PNG
 sequence. Audio is mixed offline and normalised to −14 LUFS.
 
+### Color: LUTs and HDR delivery
+
+```sh
+npx khepri render src/video.tsx -o out/graded.mp4 --lut looks/teal-orange.cube  # 3D LUT on every frame
+npx khepri render src/video.tsx -o out/hdr.mov --hdr pq     # ProRes 4444, BT.2020 PQ, 10-bit
+npx khepri render src/video.tsx -o out/hdr.mp4 --hdr hlg    # H.264 High 10, BT.2020 HLG
+npx khepri render src/video.tsx -o out/hdr.webm --hdr pq    # VP9 profile 2, BT.2020 PQ
+```
+
+- `--lut` takes an Adobe/Resolve `.cube` 3D LUT (`LUT_3D_SIZE` 2–65, at most
+  32 MiB, `DOMAIN_MIN`/`DOMAIN_MAX` honoured, 1D LUTs refused). The engine
+  parses and validates the file itself and applies it with tetrahedral
+  interpolation to the captured sRGB frame (display-referred in and out, as
+  grading tools export looks). Frames then go to FFmpeg as 16-bit RGB; PNG
+  sequences become 16-bit PNGs.
+- `--hdr pq|hlg` writes a correctly tagged BT.2020, 10-bit HDR file. **This is
+  SDR content in an HDR container, not true HDR**: Chrome only draws 8-bit
+  sRGB, so nothing is brighter than SDR white. Following ITU-R BT.2408, each
+  frame is linearized, converted from BT.709 to BT.2020 primaries and encoded
+  with PQ (SDR reference white = 203 cd/m², 58 % signal) or HLG (reference
+  white at 75 % via the inverse BT.2100 OOTF for a 1000 cd/m² display). The
+  math runs in the engine on raw frames (deterministic, no zscale needed); PQ
+  files also carry SMPTE ST 2086 mastering metadata (BT.709 primaries, D65,
+  203 cd/m²) and MaxCLL/MaxFALL 203. Use it to place graphics next to real HDR
+  footage at the right brightness. Formats: `.mov` (ProRes 4444, also with
+  `--transparent`), `.webm` (VP9 profile 2, no alpha), `.mp4` (H.264 High 10 —
+  widely supported by software players and YouTube, but often not
+  hardware-decoded). GIF and PNG sequences are refused.
+- With both, the LUT runs first (on SDR), then the HDR conversion.
+
 ## Developing Khepri
 
 ```sh

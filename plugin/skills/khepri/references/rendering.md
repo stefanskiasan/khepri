@@ -10,6 +10,8 @@ npx khepri render <entry> -o out/video.mp4      # entry: .tsx/.ts/.html or a bun
   --format mp4|prores|webm|gif|png   # default from the extension (.mp4 .mov .webm .gif, dir → png)
   --transparent                 # alpha (prores .mov, webm, gif, png)
   --motion-blur 8 --shutter 180 # true motion blur (8 sub-frames)
+  --lut looks/warm.cube         # 3D LUT (.cube, size ≤ 65) on every frame
+  --hdr pq|hlg                  # BT.2020 10-bit HDR delivery (.mov/.webm/.mp4)
   --crf 18                      # H.264 quality (lower = better)
   --loudness -14|-23|off        # audio normalisation (LUFS)
   -j 4                          # parallel pages; --chunks 4 = parallel browsers
@@ -24,6 +26,24 @@ Formats: H.264 MP4 (BT.709, AAC) · ProRes 4444 `.mov` with alpha (for
 editors) · VP9 `.webm` with alpha (for the web) · GIF · PNG sequence +
 `audio.wav`. Output is bit-identical for any `-j`/`--chunks`.
 
+## Color: LUTs and HDR
+
+- `--lut file.cube`: Adobe/Resolve 3D LUT, applied by the engine (tetrahedral
+  interpolation) to the sRGB frame. `LUT_3D_SIZE` 2–65, ≤ 32 MiB; 1D LUTs and
+  unknown keywords are refused with the line number.
+- `--hdr pq` / `--hdr hlg`: BT.2020, 10-bit, correctly tagged. Honest scope:
+  the browser draws 8-bit sRGB, so this is **SDR content in an HDR
+  container** (BT.2408: SDR white = 203 cd/m² for PQ, 75 % for HLG), not
+  brighter-than-white HDR. Use it when the video must sit next to HDR footage
+  or a platform wants an HDR deliverable.
+  - `.mov` → ProRes 4444 (alpha works), `.webm` → VP9 profile 2 (no alpha),
+    `.mp4` → H.264 High 10. GIF/PNG are refused.
+  - PQ files carry mastering display + MaxCLL/MaxFALL (203) metadata.
+- Both together: LUT first, then HDR.
+
+Check a result: `ffprobe -show_streams out.mov` → `color_primaries=bt2020`,
+`color_transfer=smpte2084` (PQ) or `arib-std-b67` (HLG), 10-bit `pix_fmt`.
+
 ## MCP tools (server `khepri`, started by `npx khepri mcp`)
 
 | Tool | Use |
@@ -35,7 +55,9 @@ editors) · VP9 `.webm` with alpha (for the web) · GIF · PNG sequence +
 | `khepri_render` | final file |
 
 All take `entry` (path inside the workspace) and optional `props`, `size`.
-Paths outside the project folder are refused.
+`khepri_render` also takes `transparent`, `motionBlur`, `frames`, `lut` (a
+`.cube` inside the workspace) and `hdr` (`"pq"` or `"hlg"`).
+Paths outside the project folder are refused (also via symlinks for `lut`).
 
 ## Troubleshooting
 

@@ -81,6 +81,7 @@ pub fn cache_key(
         "format": format!("{:?}", opts.format), "crf": opts.crf,
         "blur": opts.motion_blur.map(|b| [f64::from(b.samples), b.shutter]),
         "range": [range.start, range.end],
+        "color": opts.color_id(),
     });
     h.update(options.to_string().as_bytes());
     Ok(hex(&h.finalize()))
@@ -92,6 +93,7 @@ pub(crate) fn write_sidecar(
     meta: &crate::Meta,
     range: &std::ops::Range<u64>,
     clips: &[Value],
+    color: &Value,
 ) -> Result<(), RenderError> {
     let r = meta.fps.as_rational();
     let doc = json!({
@@ -103,6 +105,7 @@ pub(crate) fn write_sidecar(
         "width": meta.width,
         "height": meta.height,
         "audio": clips,
+        "color": color,
     });
     std::fs::write(
         sidecar(segment),
@@ -135,6 +138,8 @@ struct Seg {
     end: u64,
     size: (u64, u64),
     audio: Vec<Value>,
+    /// LUT/HDR settings (null in sidecars from older versions).
+    color: Value,
 }
 
 fn read_seg(path: &Path) -> Result<Seg, RenderError> {
@@ -163,6 +168,7 @@ fn read_seg(path: &Path) -> Result<Seg, RenderError> {
         end: n("end")?,
         size: (n("width")?, n("height")?),
         audio: v["audio"].as_array().cloned().unwrap_or_default(),
+        color: v["color"].clone(),
     })
 }
 
@@ -189,6 +195,11 @@ fn read_segments(paths: &[PathBuf]) -> Result<Vec<Seg>, RenderError> {
         if pair[1].fps != pair[0].fps || pair[1].size != pair[0].size {
             return Err(RenderError::Invalid(
                 "segments differ in frame rate or size".into(),
+            ));
+        }
+        if pair[1].color != pair[0].color {
+            return Err(RenderError::Invalid(
+                "segments differ in --lut or --hdr".into(),
             ));
         }
     }

@@ -9,7 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -32,6 +32,37 @@ export function insideRoot(root: string, p: unknown, what: string): string {
   const abs = resolve(root, p);
   if (abs !== root && !abs.startsWith(root + sep)) throw new McpError(`${what} "${p}" is outside the workspace ${root}`);
   return abs;
+}
+
+/** Like `insideRoot` for an existing file, also refusing symlinks that lead out. */
+export function realInsideRoot(root: string, p: unknown, what: string): string {
+  const abs = insideRoot(root, p, what);
+  let real: string;
+  let realRoot: string;
+  try {
+    real = realpathSync(abs);
+    realRoot = realpathSync(root);
+  } catch {
+    throw new McpError(`${what} "${String(p)}" does not exist`);
+  }
+  if (!real.startsWith(realRoot + sep)) throw new McpError(`${what} "${String(p)}" is outside the workspace ${root}`);
+  return real;
+}
+
+/** `--lut` / `--hdr` engine arguments, validated before anything runs. */
+export function colorArgs(root: string, a: Json): string[] {
+  const out: string[] = [];
+  if (a.lut !== undefined) {
+    if (typeof a.lut !== 'string' || !a.lut.toLowerCase().endsWith('.cube')) throw new McpError('lut must be a .cube file path');
+    // The engine parses the LUT itself (size-limited, validated); the path is
+    // passed as one argv entry and never reaches an FFmpeg filtergraph.
+    out.push('--lut', realInsideRoot(root, a.lut, 'lut'));
+  }
+  if (a.hdr !== undefined) {
+    if (a.hdr !== 'pq' && a.hdr !== 'hlg') throw new McpError('hdr must be "pq" or "hlg"');
+    out.push('--hdr', a.hdr);
+  }
+  return out;
 }
 
 const common = {
@@ -76,6 +107,13 @@ export const TOOLS = [
         output: { type: 'string', description: 'Output path inside the workspace' },
         transparent: { type: 'boolean' },
         motionBlur: { type: 'integer', minimum: 1, maximum: 64, description: 'Sub-frames per frame' },
+        lut: { type: 'string', pattern: '\\.[cC][uU][bB][eE]$', description: '3D LUT (.cube, inside the workspace) applied to every frame' },
+        hdr: {
+          type: 'string',
+          enum: ['pq', 'hlg'],
+          description:
+            'Deliver BT.2020 10-bit HDR (SDR content in an HDR container, reference white 203 cd/m²). Needs mp4, mov or webm output.',
+        },
         frames: { type: 'string', pattern: '^\\d+-\\d+$', description: 'Inclusive frame range A-B' },
       },
       required: ['entry', 'output'],
@@ -152,8 +190,9 @@ export async function callTool(root: string, name: string, a: Json): Promise<Too
       });
     case 'khepri_render': {
       const output = insideRoot(root, a.output, 'output') + (String(a.output).endsWith('/') ? sep : '');
+      const color = colorArgs(root, a);
       return withBundle(root, a.entry, async (dir) => {
-        const args = ['render', dir, '-o', output, ...commonArgs(a)];
+        const args = ['render', dir, '-o', output, ...commonArgs(a), ...color];
         if (a.transparent === true) args.push('--transparent');
         if (a.motionBlur !== undefined) args.push('--motion-blur', String(a.motionBlur));
         if (typeof a.frames === 'string') args.push('--frames', a.frames);

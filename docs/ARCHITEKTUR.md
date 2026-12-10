@@ -194,7 +194,7 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | **M2: Reproduzierbarkeit** ✅ (09.12.2026, ohne `beginFrame`) | Virtuelle CDP-Uhr inklusive Worker, Wächter, `khepri verify`, `beginFrame`-Backend auf Linux, Erkennung statischer Bilder | Alleinstellungsmerkmal Nr. 1 |
 | **M3: Adapter und Medien** ✅ (09.12.2026) | React- und HTML/GSAP-Adapter, WebCodecs-Mediapfad, Audio-Graph und Lautheit, Schriften einbetten | Echte Videos mit Ton |
 | **M4: Sicherheit** ✅ (09.12.2026; Sandbox, Netzwerk und Hashes seit M1/M2) | Netzwerk-Sperre und Manifest, Sandbox-Pflicht, Hash-Prüfung der Binärdateien, Studio v0 (Loopback, Token, separater Origin), Player | Alleinstellungsmerkmal Nr. 2 |
-| **M5: Profi-Funktionen** ✅ (09.12.2026; HDR/LUT offen) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
+| **M5: Profi-Funktionen** ✅ (09.12.2026; LUT und HDR-Auslieferung 10.12.2026) | Bewegungsunschärfe, responsive Formate, Farbmanagement und HDR, Shader-Übergänge, Untertitel | Qualitätssprung |
 | **M6: Skalierung und KI** ✅ (10.12.2026; Cloud-Treiber und OTIO offen) | `@khepri-video/cloud` (lokal, K8s, Lambda), inkrementeller Cache, MCP und Skills, `khepri check`, OTIO | Produktionsreif |
 | **M8: Windows nativ** ✅ (10.12.2026, v0.3.0) | CDP-Pipe über vererbte Handles (`--remote-debugging-io-pipes`), Windows-Engine, FFmpeg per mingw-w64, Windows-Ende-zu-Ende-Test in CI | Windows x64 ohne WSL |
 
@@ -273,7 +273,9 @@ Jeder Adapter erfüllt denselben Vertrag: `prepare()`, `seek(t)` und `ready(): P
 | Responsiv | `--size 9:16`, Index oder `all` rendert eine Komposition in allen angebotenen Formaten (`out-9x16.mp4` …). |
 | Untertitel | SRT/VTT/whisper.cpp-JSON, `paginate()` (TikTok-Stil), `wordStates()` (Karaoke), Export nach SRT/VTT, `<Captions>` für React, `.srt`/`.vtt` als Text importierbar |
 | Übergänge | `fade`, `slide`, `wipe`, `zoom` und `iris` als reine Funktionen, `<TransitionSeries>` für React |
-| Offen | HDR/PQ/HLG, LUTs, Shader-Übergänge (WebGL), automatische Transkription |
+| LUT | `--lut look.cube`: Die Engine liest und prüft die Adobe/Resolve-`.cube`-Datei selbst (`LUT_3D_SIZE` 2–65, höchstens 32 MiB, nur endliche Zahlen, unbekannte Schlüsselwörter und 1D-LUTs werden abgelehnt) und wendet sie tetraedrisch interpoliert auf das sRGB-Bild an. Der Pfad landet nie in einem FFmpeg-Filtergraphen; über MCP muss die Datei im Projekt liegen (auch nach Auflösen von Symlinks). Abweichend von 3.4 läuft die LUT im sRGB-kodierten Raum, weil Looks aus Schnittprogrammen so exportiert werden. |
+| HDR-Auslieferung | `--hdr pq` / `--hdr hlg`: BT.2020, 10 Bit, korrekt getaggt. Ehrlich gesagt ist das SDR-Inhalt im HDR-Container, denn Chrome zeichnet nur 8-Bit-sRGB. Nach ITU-R BT.2408 wird linearisiert, von BT.709 nach BT.2020 umgerechnet und mit PQ (Referenzweiß 203 cd/m²) oder HLG (Referenzweiß 75 %, inverse OOTF für 1000 cd/m²) kodiert, in Rust auf Rohbildern (16 Bit an FFmpeg, kein zscale nötig). PQ bekommt Mastering-Display- und MaxCLL/MaxFALL-Metadaten. Formate: ProRes 4444, VP9 Profil 2, H.264 High 10. |
+| Offen | Echtes HDR (Inhalte heller als SDR-Weiß), Arbeitsfarbraum pro Komposition (Display P3), Shader-Übergänge (WebGL), automatische Transkription |
 
 ### Skalierung und KI (M6)
 
