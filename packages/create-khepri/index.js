@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npm create khepri@latest [dir] [--template react|html|vanilla]`
+// `npm create khepri@latest [dir] [-- --template react|html|vanilla|captions|promo|chart]`
 // → runs `khepri init` from the matching @khepri-video/cli.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';

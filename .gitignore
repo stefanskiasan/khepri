@@ -7,3 +7,5 @@ out/
 .khepri-cache/
 dist-packages/
 *.cdx.json
+.site-build/
+_site/

@@ -77,6 +77,18 @@ const captions = paginate(parseSubtitles(srt).map(estimateWords), { maxChars: 32
           activeStyle={{ color: '#ffd400' }} futureStyle={{ opacity: 0.5 }} />
 ```
 
+## Starter templates
+
+`npm create khepri@latest my-video -- --template <name>` — all are React,
+entry `src/video.tsx`, every visible text is a prop (`--props`):
+
+| Template | What it is | Sizes | Worth copying |
+|---|---|---|---|
+| `react` | animated title card (default) | 16:9, 9:16, 1:1 | springs, seeded `random()` background |
+| `captions` | talking-head stand-in + word-by-word captions from `src/transcript.srt` | 9:16, 1:1 | `paginate` + per-word pop/highlight, voice level from word timings, safe areas; swap `<Speaker />` for `<Video src={clip} />` |
+| `promo` | 15 s promo: brand reveal → feature cards → call to action | 16:9, 9:16 | scene wrapper with exit, staggered cards, orientation-aware layout |
+| `chart` | bars grow, 3-month average draws, peak callout; data is a prop | 16:9, 1:1 | nice axis ticks, SVG path drawing, count-up number |
+
 ## Recipes
 
 **Staggered entrance**

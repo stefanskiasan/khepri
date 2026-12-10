@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Claude Code & MCP · Khepri</title>
+<meta name="description" content="Make videos with Claude Code or any MCP client: the Khepri skill, the plugin and the MCP tools.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html">Getting started</a></li><li><a href="concepts.html">Time &amp; determinism</a></li><li><a href="adapters.html">React, HTML, vanilla</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="agents.html" aria-current="page">Claude Code &amp; MCP</a></li><li><a href="security.html">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>Claude Code &amp; MCP</h1>
+    <p class="lede">Describe the video, and the agent writes the composition, looks at rendered frames, fixes what <code>khepri check</code> finds and renders the file.</p>
+
+    <h2 id="projects">In a new project</h2>
+    <p>Every project created with <code>npm create khepri</code> already contains the Khepri skill (<code>.claude/skills/khepri</code>), <code>AGENTS.md</code> and an <code>.mcp.json</code>. Open the folder in Claude Code and describe the video.</p>
+<pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;khepri&quot;: { &quot;command&quot;: &quot;npx&quot;, &quot;args&quot;: [&quot;--no-install&quot;, &quot;khepri&quot;, &quot;mcp&quot;] }
+  }
+}</code></pre>
+    <p><code>--no-install</code> makes sure npx uses the project's own CLI and never fetches the unrelated <code>khepri</code> package from npm. On Windows the file starts it through <code>cmd /c</code>, because <code>npx</code> is a <code>.cmd</code> script there.</p>
+
+    <h2 id="plugin">Everywhere in Claude Code</h2>
+    <p>Install the plugin to get the skill and the MCP server in every project:</p>
+<pre><code>/plugin marketplace add stefanskiasan/khepri
+/plugin install khepri@khepri</code></pre>
+    <p>Other MCP clients (Cursor, BrowserOS and others): run <code>npx -y @khepri-video/cli mcp</code> in the project folder.</p>
+
+    <h2 id="tools">MCP tools</h2>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>khepri_info</code></td><td>fps, duration, size and all offered sizes</td></tr><tr><td><code>khepri_frame</code></td><td>renders one frame and returns it <strong>as an image</strong>, so the agent can see its work</td></tr><tr><td><code>khepri_check</code></td><td>layout lint as JSON: offscreen and clipped text, tiny text, 9:16 safe areas</td></tr><tr><td><code>khepri_verify</code></td><td>proves determinism: two fresh browsers, opposite orders, pixel hashes</td></tr><tr><td><code>khepri_render</code></td><td>renders a file: mp4, mov (ProRes alpha), webm (alpha), gif or a PNG directory</td></tr></tbody></table></div>
+    <p><code>props</code> and <code>size</code> (for example <code>"9:16"</code>) work with every tool.</p>
+
+    <h2 id="loop">The loop</h2>
+    <ol>
+      <li><strong>Write</strong> the composition.</li>
+      <li><strong>Look</strong> at key frames with <code>khepri_frame</code>: the first frame, the busiest moment, every scene change and the last frame.</li>
+      <li><strong>Check</strong> the layout with <code>khepri_check</code> and fix every error.</li>
+      <li><strong>Render</strong> with <code>khepri_render</code>, and optionally prove determinism with <code>khepri_verify</code>.</li>
+    </ol>
+
+    <h2 id="confinement">Confinement</h2>
+    <ul>
+      <li>Every <code>entry</code> and <code>output</code> must be inside the workspace: the folder the server was started in, or <code>KHEPRI_MCP_ROOT</code>. Paths outside are refused.</li>
+      <li>Rendering runs in the engine's sandbox: the Chrome sandbox is on, the network is blocked and only bundle files are served.</li>
+    </ul>
+
+    <nav class="pager" aria-label="Previous and next page"><a href="rendering.html">← Rendering</a><a href="security.html">Security →</a></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

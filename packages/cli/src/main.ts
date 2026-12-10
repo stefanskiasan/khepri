@@ -15,7 +15,8 @@ import { ensureEngine, ensureFfmpeg, ready, VERSION } from './engine.ts';
 const HELP = `khepri — deterministic, secure-by-default programmatic video
 
 USAGE:
-  khepri init [dir] [--template react|html|vanilla]   new project, ready for AI agents
+  khepri init [dir] [--template T]   new project, ready for AI agents
+                                     T: react (default), html, vanilla, captions, promo, chart
   khepri render <entry.ts|.tsx|.html|bundle-dir> [-o out.mp4] [-j N] [--props JSON] [--frames A-B] [--crf N] [-v]
   khepri verify <entry.ts|bundle-dir> [--samples N] [--save-diffs DIR] [--props JSON]
   khepri check  <entry|bundle-dir> [--size S] [--json] [--strict]   layout lint (overflow, clipping, tiny text, safe areas)

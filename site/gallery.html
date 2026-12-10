@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Gallery · Khepri</title>
+<meta name="description" content="Videos rendered by Khepri from its templates and examples.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="index.html">Home</a><a href="docs/index.html">Docs</a><a href="gallery.html" aria-current="page">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div class="prose">
+    <h1 class="gallery-title">Gallery</h1>
+    <p class="lede">Every video on this page was rendered by Khepri from the templates and examples in the repository, on every change to them, by the site's build. The source of each is listed below it.</p>
+  </div>
+  <div class="gallery">
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/promo.jpg" src="gallery/promo.mp4" aria-label="Product promo"></video>
+    <figcaption>
+      <span class="tag">Template · promo</span>
+      <h2>Product promo</h2>
+      <p>Brand reveal, feature cards with a moving highlight, call to action. 15 s, every text a prop.</p>
+      <code>npm create khepri@latest my-promo -- --template promo</code>
+    </figcaption>
+  </figure>
+  <figure class="clip tall">
+    <video controls muted loop playsinline preload="none" poster="gallery/promo-vertical.jpg" src="gallery/promo-vertical.mp4" aria-label="Product promo, 9:16"></video>
+    <figcaption>
+      <span class="tag">Template · promo</span>
+      <h2>Product promo, 9:16</h2>
+      <p>The same composition at 9:16, laid out for Reels, TikTok and Shorts safe areas.</p>
+      <code>npm run render -- --size 9:16</code>
+    </figcaption>
+  </figure>
+  <figure class="clip tall">
+    <video controls muted loop playsinline preload="none" poster="gallery/captions.jpg" src="gallery/captions.mp4" aria-label="Word-by-word captions"></video>
+    <figcaption>
+      <span class="tag">Template · captions</span>
+      <h2>Word-by-word captions</h2>
+      <p>A vertical talking-head stand-in that pulses with the voice; captions from an .srt pop in word by word.</p>
+      <code>npm create khepri@latest my-clip -- --template captions</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/chart.jpg" src="gallery/chart.mp4" aria-label="Animated chart"></video>
+    <figcaption>
+      <span class="tag">Template · chart</span>
+      <h2>Animated chart</h2>
+      <p>Bars grow in, a 3-month average draws itself, the peak gets a callout. The dataset is a prop.</p>
+      <code>npm create khepri@latest my-chart -- --template chart</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/title.jpg" src="gallery/title.mp4" aria-label="Title card"></video>
+    <figcaption>
+      <span class="tag">Template · react</span>
+      <h2>Title card</h2>
+      <p>The default React template: a springy title over drifting, seeded particles.</p>
+      <code>npm create khepri@latest my-video</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/hello.jpg" src="gallery/hello.mp4" aria-label="Hello, Khepri"></video>
+    <figcaption>
+      <span class="tag">Example · vanilla</span>
+      <h2>Hello, Khepri</h2>
+      <p>The scarab rolls the sun across the sky. Plain TypeScript with mount().</p>
+      <code>examples/hello/video.ts</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/react.jpg" src="gallery/react.mp4" aria-label="React with video and music"></video>
+    <figcaption>
+      <span class="tag">Example · React</span>
+      <h2>React with video and music</h2>
+      <p>Sequences, a frame-exact video clip with sound and a music bed, mixed to −14 LUFS.</p>
+      <code>examples/react/video.tsx</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/html-gsap.jpg" src="gallery/html-gsap.mp4" aria-label="HTML + GSAP"></video>
+    <figcaption>
+      <span class="tag">Example · HTML</span>
+      <h2>HTML + GSAP</h2>
+      <p>A plain HTML page with a GSAP timeline, a CSS animation, video and audio.</p>
+      <code>examples/html-gsap/index.html</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/transitions.jpg" src="gallery/transitions.mp4" aria-label="Transitions + karaoke captions"></video>
+    <figcaption>
+      <span class="tag">Example · React</span>
+      <h2>Transitions + karaoke captions</h2>
+      <p>TransitionSeries with slide, wipe and iris, plus captions highlighted word by word.</p>
+      <code>examples/captions/video.tsx</code>
+    </figcaption>
+  </figure>
+  <figure class="clip">
+    <video controls muted loop playsinline preload="none" poster="gallery/lower-third.jpg" src="gallery/lower-third.mp4" aria-label="Lower third"></video>
+    <figcaption>
+      <span class="tag">Example · vanilla</span>
+      <h2>Lower third</h2>
+      <p>A responsive name banner, designed for transparent ProRes or WebM output (shown here as MP4).</p>
+      <code>examples/lower-third/video.ts</code>
+    </figcaption>
+  </figure>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

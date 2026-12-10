@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>React, HTML, vanilla · Khepri</title>
+<meta name="description" content="The three authoring adapters: React components and hooks, HTML with data attributes and GSAP, and vanilla TypeScript with canvas or DOM.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+  </div>
+</header>
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Documentation">
+    <h2>Documentation</h2>
+    <ul><li><a href="index.html">Getting started</a></li><li><a href="concepts.html">Time &amp; determinism</a></li><li><a href="adapters.html" aria-current="page">React, HTML, vanilla</a></li><li><a href="rendering.html">Rendering</a></li><li><a href="agents.html">Claude Code &amp; MCP</a></li><li><a href="security.html">Security</a></li></ul>
+  </nav>
+  <main id="main" class="prose">
+
+    <h1>React, HTML, vanilla</h1>
+    <p class="lede">Three ways to write a composition, one engine underneath. Pick the one you already know.</p>
+
+    <h2 id="react">React</h2>
+    <p><code>@khepri-video/react</code>. Exactly one <code>mountReact</code> per entry file.</p>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Hook</th><th scope="col">Returns</th></tr></thead><tbody><tr><td><code>useCurrentFrame()</code></td><td>the frame inside the current <code>&lt;Sequence&gt;</code>, starting at 0</td></tr><tr><td><code>useTime()</code></td><td>the same in seconds, which is what springs take</td></tr><tr><td><code>useVideoConfig()</code></td><td><code>{{ fps, width, height, durationInFrames }}</code></td></tr><tr><td><code>useProps&lt;P&gt;()</code></td><td>the validated props</td></tr></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Component</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td><code>&lt;AbsoluteFill&gt;</code></td><td>full-size, absolutely positioned layer</td></tr><tr><td><code>&lt;Sequence from durationInFrames&gt;</code></td><td>shows children in a time window; time restarts at 0 inside; nest freely</td></tr><tr><td><code>&lt;TransitionSeries&gt;</code></td><td>scenes back to back with overlapping transitions: <code>fade()</code>, <code>slide(dir)</code>, <code>wipe(dir)</code>, <code>zoom()</code>, <code>iris()</code></td></tr><tr><td><code>&lt;Video&gt;</code>, <code>&lt;Audio&gt;</code>, <code>&lt;Img&gt;</code></td><td>frame-exact media; video sound joins the mix unless muted; images are decoded before the frame is captured</td></tr><tr><td><code>&lt;Captions&gt;</code></td><td>word-by-word highlighted captions</td></tr></tbody></table></div>
+<pre><code>function Video() {
+  return (
+    &lt;AbsoluteFill style={{ fontFamily: &#x27;Inter&#x27;, background: &#x27;#0b0b1a&#x27; }}&gt;
+      &lt;Sequence from={15} durationInFrames={120}&gt;&lt;Title /&gt;&lt;/Sequence&gt;
+    &lt;/AbsoluteFill&gt;
+  );
+}
+mountReact(composition, Video, { setup: () =&gt; loadInter() });</code></pre>
+    <h3 id="captions">Captions</h3>
+    <p><code>@khepri-video/core</code> parses SRT, WebVTT and whisper.cpp JSON (with word timings), estimates word timings when they are missing and pages long transcripts into short captions. <code>.srt</code> and <code>.vtt</code> files import as text.</p>
+<pre><code>import srt from &#x27;./subtitles.srt&#x27;;
+const captions = paginate(parseSubtitles(srt), { maxChars: 32 });
+&lt;Captions captions={captions} activeStyle={{ color: &#x27;#ffd400&#x27; }} futureStyle={{ opacity: 0.5 }} /&gt;</code></pre>
+
+    <h2 id="html">HTML</h2>
+    <p><code>@khepri-video/html</code>. Any HTML page becomes a video when one element carries <code>data-khepri</code>:</p>
+<pre><code>&lt;div class=&quot;stage&quot; data-khepri=&quot;promo&quot; data-fps=&quot;30&quot; data-duration=&quot;6s&quot; data-size=&quot;16:9&quot;&gt;
+  &lt;h1 class=&quot;title&quot; data-prop=&quot;title&quot;&gt;Hello&lt;/h1&gt;
+  &lt;p data-start=&quot;1s&quot; data-duration=&quot;3s&quot;&gt;Visible from 1 s to 4 s&lt;/p&gt;
+  &lt;video src=&quot;assets/clip.mp4&quot; data-start=&quot;2s&quot; data-volume=&quot;0.6&quot;&gt;&lt;/video&gt;
+  &lt;audio src=&quot;assets/music.m4a&quot; data-fade-in=&quot;0.5s&quot; data-fade-out=&quot;1.5s&quot;&gt;&lt;/audio&gt;
+&lt;/div&gt;
+&lt;script type=&quot;module&quot; src=&quot;anim.ts&quot;&gt;&lt;/script&gt;</code></pre>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Attribute</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td><code>data-khepri="id"</code></td><td>the composition root</td></tr><tr><td><code>data-fps</code>, <code>data-duration</code>, <code>data-size</code></td><td>frame rate, length, size (<code>16:9</code>, <code>9:16</code>, <code>1:1</code>, <code>4:5</code> or <code>1920x1080</code>)</td></tr><tr><td><code>data-start</code>, <code>data-duration</code></td><td>when an element is shown</td></tr><tr><td><code>data-prop="name"</code></td><td>text replaced by the prop <code>name</code></td></tr><tr><td><code>data-volume</code>, <code>data-fade-in</code>, <code>data-fade-out</code></td><td>on <code>&lt;video&gt;</code> and <code>&lt;audio&gt;</code></td></tr></tbody></table></div>
+    <p>Times can be <code>1.5s</code>, <code>1500ms</code>, <code>45f</code> (frames) or a number of seconds. CSS animations and transitions follow film time; give an element with <code>data-start="2s"</code> a matching <code>animation-delay: 2s</code>. GSAP timelines work when GSAP is installed locally (<code>npm i gsap</code>); CDNs are blocked. Relative paths in <code>src</code>, <code>href</code> and <code>url(…)</code> are bundled.</p>
+
+    <h2 id="vanilla">Vanilla TypeScript</h2>
+    <p><code>@khepri-video/vanilla</code>. <code>setup</code> runs once and returns your state; <code>render</code> draws the complete frame from scratch and may be async.</p>
+<pre><code>mount(composition, {
+  async setup({ root, width, height }) {
+    await loadInter();
+    const canvas = Object.assign(document.createElement(&#x27;canvas&#x27;), { width, height });
+    root.append(canvas);
+    return { ctx: canvas.getContext(&#x27;2d&#x27;)! };   // becomes `state`
+  },
+  render({ state, frame, seconds, progress, width, height, props }) {
+    // draw everything as a function of time
+  },
+});</code></pre>
+    <p>Video: <code>createVideo(root, { src, start, trimStart, withAudio, volume, fit })</code>, then <code>await video.seek(seconds)</code> in <code>render</code>. Audio: <code>audio({ src, start, volume, fadeIn, fadeOut })</code> from <code>@khepri-video/core</code>.</p>
+
+    <nav class="pager" aria-label="Previous and next page"><a href="concepts.html">← Time &amp; determinism</a><a href="rendering.html">Rendering →</a></nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+  </div>
+</footer>
+</body>
+</html>

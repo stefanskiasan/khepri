@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { engineTarget } from '../src/engine.ts';
-import { init, mcpJson, packageSpec } from '../src/init.ts';
+import { init, initHelp, mcpJson, packageSpec, TEMPLATES_INFO } from '../src/init.ts';
 
 test('every supported platform maps to a release target', () => {
   assert.equal(engineTarget('darwin', 'arm64'), 'aarch64-apple-darwin');
@@ -16,7 +16,7 @@ test('every supported platform maps to a release target', () => {
 test('init creates a project that is ready for agents', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'khepri-init-'));
   try {
-    for (const t of ['react', 'html', 'vanilla']) {
+    for (const t of Object.keys(TEMPLATES_INFO)) {
       const target = join(dir, `my-${t}-video`);
       assert.equal(await init([target, '--template', t, '--no-install']), 0);
       for (const f of ['package.json', 'AGENTS.md', 'CLAUDE.md', '.mcp.json', '.gitignore', '.npmrc', '.claude/skills/khepri/SKILL.md']) {
@@ -28,14 +28,27 @@ test('init creates a project that is ready for agents', async () => {
       const mcp = JSON.parse(readFileSync(join(target, '.mcp.json'), 'utf8'));
       // Never fall back to whatever `khepri` is on the npm registry.
       assert.ok(mcp.mcpServers.khepri.args.includes('--no-install'));
-      const entry = t === 'html' ? 'index.html' : t === 'react' ? 'src/video.tsx' : 'src/video.ts';
+      const entry = t === 'html' ? 'index.html' : t === 'vanilla' ? 'src/video.ts' : 'src/video.tsx';
       assert.doesNotMatch(readFileSync(join(target, entry), 'utf8'), /\{\{\w+\}\}/);
+      assert.equal(pkg.scripts.render, `khepri render ${entry} -o out/video.mp4`);
+      if (['captions', 'promo', 'chart'].includes(t)) {
+        // Ready-made videos are React projects with typecheck.
+        assert.ok(pkg.dependencies['@khepri-video/react'] && pkg.dependencies.react, t);
+        assert.equal(pkg.scripts.typecheck, 'tsc --noEmit');
+        assert.ok(existsSync(join(target, 'tsconfig.json')) && existsSync(join(target, 'src/assets.d.ts')), t);
+      }
     }
     await assert.rejects(init([join(dir, 'my-react-video'), '--no-install']), /not empty/);
-    await assert.rejects(init([join(dir, 'x'), '--template', 'svelte']), /--template/);
+    await assert.rejects(init([join(dir, 'x'), '--template', 'svelte']), /--template must be one of: react, html, vanilla, captions, promo, chart/);
+    await assert.rejects(init([join(dir, 'y'), '--template', 'toString']), /--template/);
+    assert.ok(existsSync(join(dir, 'my-captions-video', 'src', 'transcript.srt')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('init --help lists every template', () => {
+  for (const t of Object.keys(TEMPLATES_INFO)) assert.match(initHelp(), new RegExp(`^  ${t} `, 'm'));
 });
 
 test('MCP config starts npx through cmd.exe on Windows', () => {

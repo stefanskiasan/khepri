@@ -1,5 +1,5 @@
 /**
- * `khepri init [dir] [--template react|html|vanilla] [--no-install]` —
+ * `khepri init [dir] [--template <name>] [--no-install]` —
  * a new video project that is ready for humans (studio, render scripts) and
  * for AI agents (AGENTS.md, the Khepri skill and the MCP server config).
  */
@@ -14,8 +14,53 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const TEMPLATES = resolve(HERE, '..', 'templates');
 const SKILL = [join(HERE, 'skill'), resolve(HERE, '../../../plugin/skills/khepri')].find((d) => existsSync(join(d, 'SKILL.md')));
 
-type Template = 'react' | 'html' | 'vanilla';
-const ENTRY: Record<Template, string> = { react: 'src/video.tsx', html: 'index.html', vanilla: 'src/video.ts' };
+/** Starter templates: one per adapter, plus ready-made React videos. */
+export const TEMPLATES_INFO = {
+  react: 'animated title card (React, the default)',
+  html: 'plain HTML + CSS animations',
+  vanilla: 'canvas / DOM in plain TypeScript',
+  captions: 'vertical clip with word-by-word animated captions (React)',
+  promo: '15-second product promo, 16:9 and 9:16 (React)',
+  chart: 'animated bar + line chart from an inline dataset (React)',
+} as const;
+type Template = keyof typeof TEMPLATES_INFO;
+const TEMPLATE_NAMES = Object.keys(TEMPLATES_INFO) as Template[];
+/** The adapter (and dependency set) each template is built on. */
+const ADAPTER: Record<Template, 'react' | 'html' | 'vanilla'> = {
+  react: 'react',
+  html: 'html',
+  vanilla: 'vanilla',
+  captions: 'react',
+  promo: 'react',
+  chart: 'react',
+};
+const ENTRY: Record<Template, string> = {
+  react: 'src/video.tsx',
+  html: 'index.html',
+  vanilla: 'src/video.ts',
+  captions: 'src/video.tsx',
+  promo: 'src/video.tsx',
+  chart: 'src/video.tsx',
+};
+
+/** `khepri init --help`. */
+export function initHelp(): string {
+  const width = Math.max(...TEMPLATE_NAMES.map((t) => t.length));
+  return `khepri init [dir] [--template <name>] [--no-install]
+
+Creates a video project that is ready for humans (studio, render scripts)
+and AI agents (AGENTS.md, the Khepri skill, .mcp.json).
+
+Templates:
+${TEMPLATE_NAMES.map((t) => `  ${t.padEnd(width)}  ${TEMPLATES_INFO[t]}`).join('\n')}
+
+  npm create khepri@latest my-video -- --template promo
+`;
+}
+
+function isTemplate(t: string | undefined): t is Template {
+  return t !== undefined && Object.hasOwn(TEMPLATES_INFO, t);
+}
 
 /** Third-party versions the templates are tested with. */
 const THIRD_PARTY = {
@@ -40,14 +85,15 @@ export function packageSpec(name: string): string {
 
 function packageJson(name: string, template: Template): string {
   const entry = ENTRY[template];
+  const adapter = ADAPTER[template];
   const khepri = (names: string[]) => Object.fromEntries(names.map((n) => [n, packageSpec(n)]));
   const pick = (names: (keyof typeof THIRD_PARTY)[]) => Object.fromEntries(names.map((n) => [n, THIRD_PARTY[n]]));
-  const deps: Record<Template, Record<string, string>> = {
+  const deps: Record<typeof adapter, Record<string, string>> = {
     react: { ...khepri(['@khepri-video/core', '@khepri-video/fonts', '@khepri-video/react']), ...pick(['react', 'react-dom', 'zod']) },
     vanilla: { ...khepri(['@khepri-video/core', '@khepri-video/fonts', '@khepri-video/vanilla']), ...pick(['zod']) },
     html: {},
   };
-  const dev: Record<Template, Record<string, string>> = {
+  const dev: Record<typeof adapter, Record<string, string>> = {
     react: { ...khepri(['@khepri-video/cli']), ...pick(['typescript', '@types/react', '@types/react-dom']) },
     vanilla: { ...khepri(['@khepri-video/cli']), ...pick(['typescript']) },
     html: khepri(['@khepri-video/cli']),
@@ -62,10 +108,10 @@ function packageJson(name: string, template: Template): string {
       render: `khepri render ${entry} -o out/video.mp4`,
       check: `khepri check ${entry}`,
       verify: `khepri verify ${entry}`,
-      ...(template === 'html' ? {} : { typecheck: 'tsc --noEmit' }),
+      ...(adapter === 'html' ? {} : { typecheck: 'tsc --noEmit' }),
     },
-    ...(Object.keys(deps[template]).length ? { dependencies: deps[template] } : {}),
-    devDependencies: dev[template],
+    ...(Object.keys(deps[adapter]).length ? { dependencies: deps[adapter] } : {}),
+    devDependencies: dev[adapter],
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
@@ -108,12 +154,15 @@ export async function init(args: string[]): Promise<number> {
     const a = args[i]!;
     if (a === '--template' || a === '-t') {
       const t = args[++i];
-      if (t !== 'react' && t !== 'html' && t !== 'vanilla') throw new Error('--template must be react, html or vanilla');
+      if (!isTemplate(t)) throw new Error(`--template must be one of: ${TEMPLATE_NAMES.join(', ')}`);
       template = t;
     } else if (a.startsWith('--template=')) {
       args.splice(i + 1, 0, a.slice('--template='.length));
       args[i] = '--template';
       i--;
+    } else if (a === '-h' || a === '--help') {
+      process.stdout.write(initHelp());
+      return 0;
     } else if (a === '--no-install') {
       install = false;
     } else if (a.startsWith('-')) {
