@@ -132,7 +132,11 @@ fn unique_profile_dir() -> std::io::Result<PathBuf> {
             "khepri-profile-{}-{nanos:x}-{attempt}",
             std::process::id()
         ));
-        match std::fs::create_dir(&dir) {
+        // Private (0700): the profile holds the page's cache and storage.
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        match builder.create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),

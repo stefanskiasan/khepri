@@ -82,7 +82,7 @@ pinned and updatable, but do not fix them).
 | Using the user's logins | Every render uses a fresh, empty, temporary profile, deleted afterwards | `launch.rs` |
 | Page-controlled data reaching files or FFmpeg | Audio clip sources from the page are resolved only inside the bundle; OTIO sequence/caption names are serialized as JSON data; media copies create folders one level at a time and refuse symlinked folders | `lib.rs::collect_clips`, `otio.rs` |
 | Overwriting user files through symlinks planted in a project (e.g. `out/.x.tmp -> ~/.bashrc`) | The engine never writes through a symlink: every output, temp file, frame, sidecar, timeline and cache copy is written to a new file with an unpredictable name (`create_new`) and renamed into place, which replaces a link instead of following it | `lib.rs::write_replace`, `copy_replace`, `sibling` (regression test) |
-| Pulling host files into the bundle (`import '../../secret.txt'`, `?worker`, symlinks) | Every import esbuild resolves — also inside worker builds — must lie inside the project root after following symlinks; HTML assets likewise | `bundle.ts::containPlugin`, `assertInside` (tests) |
+| Pulling host files into the bundle (`import '../../secret.txt'`, `?worker`, dynamic `import()`/`require` patterns, symlinks) | Every file esbuild resolves *or loads* — also inside worker builds — must lie inside the project root after following symlinks; HTML assets likewise | `bundle.ts::containPlugin` (onResolve + onLoad), `assertInside` (tests) |
 | Hostile media / LUT files attacking parsers | FFmpeg runs as a separate process with protocol and format whitelists; `.cube` LUTs are parsed by Khepri with size, count and finiteness limits and never reach an FFmpeg filtergraph | `khepri-encode`, `color.rs` (fuzz-style malformed-input tests) |
 | Resource exhaustion (disk, CPU) | Bounded channels and audio padding (`apad=whole_dur` + `-t`), timeouts on page operations, hold/timer checks | `khepri-render`, `khepri-audio` |
 
@@ -144,7 +144,10 @@ stripped of terminal control sequences before it is printed. Pods are deleted
 on success, failure and interruption (SIGINT, SIGTERM, SIGHUP; deletion is
 retried and a manual command printed if it fails), and end by themselves at
 their deadline. SBOM tools in the release pipeline run in a job without write
-or signing permissions.
+or signing permissions, and the release job accepts exactly its two SBOM files
+after checking their format. The worker image takes engine hashes from the npm
+package after `npm audit signatures` has verified registry signatures and
+provenance. Temporary work folders are private (0700) and unpredictably named.
 
 Platforms without user namespaces (e.g. AWS Lambda) are deliberately not
 supported, because Chrome could only run there with its sandbox disabled.

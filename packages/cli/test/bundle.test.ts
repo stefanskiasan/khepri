@@ -42,6 +42,8 @@ test('compositions cannot import files from outside their project', async () => 
       worker: "import u from '../secret.txt?worker';\nconsole.log(u);\n",
       absolute: `import s from ${JSON.stringify(secret)};\nconsole.log(s);\n`,
       symlink: "import s from './link.txt';\nconsole.log(s);\n",
+      dynamic: "const n = String(Date.now() % 1);\nimport(`../${n}secret.txt`).then(console.log);\n",
+      require: "const n = '';\nconsole.log(require(`../${n}secret.txt`));\n",
     };
     symlinkSync(secret, join(proj, 'link.txt'));
     for (const [name, code] of Object.entries(cases)) {

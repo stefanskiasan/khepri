@@ -511,8 +511,7 @@ fn render_chunked(base: &khepri_render::RenderOptions, n: usize) -> Result<(), S
             return Err("--chunks needs a video format".into());
         }
     };
-    let work = std::env::temp_dir().join(format!("khepri-chunks-{}", std::process::id()));
-    std::fs::create_dir_all(&work).map_err(err)?;
+    let work = khepri_render::private_temp_dir("khepri-chunks").map_err(err)?;
     let per = base.concurrency.div_ceil(n).max(1);
     let mut jobs = Vec::new();
     let n64 = n as u64;

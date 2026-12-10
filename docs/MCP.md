@@ -49,3 +49,13 @@ then `/plugin install khepri@khepri` (skill + MCP server).
 - Rendering runs in the engine's sandbox: the Chrome sandbox is on, the
   network is blocked, and only bundle files are served.
 - Covered by `packages/cli/test/mcp.test.ts`.
+
+## Workspace boundary
+
+Every path an agent passes is resolved inside the folder the server was
+started in (also after following symlinks), and compositions bundled for MCP
+may only import files from that folder — plus `node_modules` folders above
+it, where npm workspaces hoist dependencies. In a monorepo where a video
+package imports *sibling workspace packages*, start the MCP server at the
+repository root.
+

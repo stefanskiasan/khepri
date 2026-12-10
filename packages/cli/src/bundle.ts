@@ -81,6 +81,16 @@ export function containPlugin(roots: string[]): Plugin {
         }
         return undefined;
       });
+      // esbuild expands `import(`./${x}.json`)` / `require(...)` patterns
+      // itself, without onResolve; every file it actually loads passes here.
+      b.onLoad({ filter: /.*/, namespace: 'file' }, (args) => {
+        try {
+          assertInside(realRoots, args.path, `file ${args.path}`);
+        } catch (e) {
+          return { errors: [{ text: (e as Error).message }] };
+        }
+        return undefined;
+      });
     },
   };
 }

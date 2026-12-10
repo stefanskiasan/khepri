@@ -279,6 +279,21 @@ fn unpredictable() -> u64 {
     h.finish()
 }
 
+/// Creates a new, private (0700 on Unix) folder with an unpredictable name in
+/// the system temp folder; fails instead of reusing an existing one, so on a
+/// shared `/tmp` nobody else can prepare or read it.
+///
+/// # Errors
+/// I/O failures.
+pub fn private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("{prefix}-{:016x}", unpredictable()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
+    Ok(dir)
+}
+
 /// Writes `bytes` to `path` without ever following a symlink at `path`: a new
 /// file (`create_new`, which refuses existing paths and links) is written next
 /// to it and renamed over it, which replaces a link instead of writing through it.
@@ -702,12 +717,15 @@ fn from_cache(
     output: &Path,
     started: Instant,
 ) -> Result<Option<RenderReport>, RenderError> {
-    let Some(hit) = entry.filter(|p| p.is_file() && segment::sidecar(p).is_file()) else {
+    // Only real files count as hits: a symlinked entry (e.g. committed into a
+    // project's cache folder) could point anywhere.
+    let real_file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
+    let Some(hit) = entry.filter(|p| real_file(p) && real_file(&segment::sidecar(p))) else {
         return Ok(None);
     };
     let io = |e: std::io::Error| RenderError::Browser(e.to_string());
-    std::fs::copy(hit, output).map_err(io)?;
-    std::fs::copy(segment::sidecar(hit), segment::sidecar(output)).map_err(io)?;
+    copy_replace(hit, output).map_err(io)?;
+    copy_replace(&segment::sidecar(hit), &segment::sidecar(output)).map_err(io)?;
     let side: Value = serde_json::from_slice(&std::fs::read(segment::sidecar(hit)).map_err(io)?)
         .unwrap_or(Value::Null);
     let frames = side["end"]

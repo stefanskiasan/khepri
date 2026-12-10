@@ -76,6 +76,16 @@ function lstatOk(p: string): boolean {
   }
 }
 
+/** Where a composition bundled for MCP may import from: the workspace and ancestor node_modules. */
+export function mcpImportRoots(root: string): string[] {
+  const roots = [realpathSync(root)];
+  for (let dir = dirname(root); dirname(dir) !== dir; dir = dirname(dir)) {
+    const nm = join(dir, 'node_modules');
+    if (existsSync(nm)) roots.push(realpathSync(nm));
+  }
+  return roots;
+}
+
 /** `--lut` / `--hdr` engine arguments, validated before anything runs. */
 export function colorArgs(root: string, a: Json): string[] {
   const out: string[] = [];
@@ -170,8 +180,10 @@ async function withBundle<T>(root: string, entry: unknown, fn: (dir: string) => 
   const abs = realInsideRoot(root, entry, 'entry');
   const dir = mkdtempSync(join(tmpdir(), 'khepri-mcp-'));
   try {
-    // Imports may not leave the workspace either (checked after symlinks).
-    await bundleAny(abs, dir, false, [realpathSync(root)]);
+    // Imports may not leave the workspace either (checked after symlinks) —
+    // except into node_modules folders above it, where npm workspaces hoist
+    // dependencies when the server runs in a monorepo package.
+    await bundleAny(abs, dir, false, mcpImportRoots(root));
     return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });

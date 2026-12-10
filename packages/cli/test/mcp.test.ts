@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { colorArgs, handle, insideRoot, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
+import { colorArgs, handle, insideRoot, mcpImportRoots, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
 
 const root = '/work/space';
 
@@ -103,6 +103,18 @@ test('render outputs cannot escape the workspace through symlinks', () => {
     assert.throws(() => writableInsideRoot(ws, 'link.mp4', 'output'), /symlink/);
     assert.throws(() => writableInsideRoot(ws, '../outside/v.mp4', 'output'), /outside the workspace/);
     assert.equal(writableInsideRoot(ws, 'out/new/video.mp4', 'output'), join(ws, 'out/new/video.mp4'));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('MCP bundles may use dependencies hoisted above the workspace (npm workspaces), nothing else', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'khepri-mcp-roots-')));
+  try {
+    const ws = join(base, 'packages', 'video');
+    mkdirSync(ws, { recursive: true });
+    mkdirSync(join(base, 'node_modules'));
+    assert.deepEqual(mcpImportRoots(ws), [ws, join(base, 'node_modules')]);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

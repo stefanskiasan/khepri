@@ -41,8 +41,11 @@ rm -rf "$HERE/dist"
 SUMS=""
 if [ -z "$ENGINE" ]; then
   tmp=$(mktemp -d)
-  (cd "$tmp" && npm pack --silent "@khepri-video/cli@$VERSION" >/dev/null && tar xzf ./*.tgz package/dist/engine-checksums.json)
-  SUMS=$(cat "$tmp/package/dist/engine-checksums.json")
+  # Install without scripts and verify the registry signatures and provenance
+  # attestations before trusting the checksums inside.
+  (cd "$tmp" && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund --silent "@khepri-video/cli@$VERSION" \
+    && npm audit signatures >&2)
+  SUMS=$(cat "$tmp/node_modules/@khepri-video/cli/dist/engine-checksums.json")
   rm -rf "$tmp"
 fi
 FF_RELEASE=$(node -p "require('$ROOT/packages/cli/src/ffmpeg.json').release")
