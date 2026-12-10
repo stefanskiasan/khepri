@@ -11,5 +11,6 @@
   "scripts": {
     "render": "khepri render video.ts -o lower-third.mov --transparent --motion-blur 8 --size all",
     "typecheck": "tsc --noEmit -p ."
-  }
+  },
+  "license": "Apache-2.0"
 }

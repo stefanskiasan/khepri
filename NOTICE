@@ -3,4 +3,25 @@ Copyright 2026 The Khepri Authors
 
 This product is licensed under the Apache License, Version 2.0.
 
-Third-party attributions are listed below as code is incorporated.
+Third-party material included in this repository
+------------------------------------------------
+
+* Inter typeface (packages/fonts, examples/html-gsap/fonts)
+  Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1
+  (see the accompanying OFL.txt).
+
+* mulberry32 PRNG (runtime/clock.js, packages/core/src/animate.ts)
+  Algorithm by Tommy Ettinger, dedicated to the public domain.
+
+* FNV-1a hash (same files). Public-domain algorithm by Fowler, Noll and Vo.
+
+Software that Khepri downloads or uses but does not ship
+-------------------------------------------------------
+
+* chrome-headless-shell, downloaded on demand from Google's Chrome for Testing
+  and verified by SHA-256. BSD-3-Clause and the licenses listed in its
+  bundled ABOUT/LICENSE files.
+* FFmpeg, taken from the user's system (LGPL-2.1+ or GPL, depending on the
+  build). Khepri invokes it as a separate process and does not link it.
+* GSAP is an optional dependency of one example only and is installed by the
+  user under GreenSock's Standard License; it is not part of Khepri.

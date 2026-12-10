@@ -12,5 +12,6 @@
   "scripts": {
     "render": "khepri render video.tsx -o captions.mp4 --size all",
     "typecheck": "tsc --noEmit -p ."
-  }
+  },
+  "license": "Apache-2.0"
 }

@@ -8,5 +8,6 @@
   "scripts": {
     "render": "khepri render index.html -o html-gsap.mp4",
     "verify": "khepri verify index.html"
-  }
+  },
+  "license": "Apache-2.0"
 }

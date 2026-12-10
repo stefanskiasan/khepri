@@ -12,5 +12,6 @@
     "render": "khepri render video.ts -o hello.mp4",
     "verify": "khepri verify video.ts",
     "typecheck": "tsc --noEmit -p ."
-  }
+  },
+  "license": "Apache-2.0"
 }
