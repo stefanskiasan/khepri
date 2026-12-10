@@ -210,6 +210,14 @@ npm run test:engine
 npm run lint:engine
 ```
 
+## Contributing and security
+
+Contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) (setup,
+standards, review) and the [Code of Conduct](CODE_OF_CONDUCT.md). How Khepri
+protects users is described in [SECURITY.md](SECURITY.md) and the
+[threat model](docs/THREAT_MODEL.md); report vulnerabilities privately via the
+Security tab.
+
 ## License
 
 [Apache-2.0](LICENSE)

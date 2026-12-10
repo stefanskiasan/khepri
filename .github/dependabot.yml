@@ -1,0 +1,24 @@
+# Dependency update PRs. Every update waits 7 days after release (matching
+# min-release-age in .npmrc) and still goes through CI and review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ['*'] }
+  - package-ecosystem: cargo
+    directory: /engine
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /cloud
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea or improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+  - type: textarea
+    id: security
+    attributes:
+      label: Security and determinism considerations
+      description: Would it need network, file access, new binaries or anything else that crosses a trust boundary (see docs/THREAT_MODEL.md)? Could it make output depend on anything but the composition, props, assets and time?

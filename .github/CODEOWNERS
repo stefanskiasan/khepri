@@ -1,0 +1,12 @@
+# Every change needs a maintainer's review; security-sensitive paths are listed
+# explicitly so they are never merged without one.
+*                         @stefanskiasan
+/.github/                 @stefanskiasan
+/SECURITY.md              @stefanskiasan
+/docs/THREAT_MODEL.md     @stefanskiasan
+/engine/crates/khepri-browser/  @stefanskiasan
+/engine/crates/khepri-render/src/serve.rs  @stefanskiasan
+/packages/cli/src/mcp.ts  @stefanskiasan
+/packages/cli/src/engine.ts  @stefanskiasan
+/packages/cli/src/cloud.ts   @stefanskiasan
+/cloud/                   @stefanskiasan

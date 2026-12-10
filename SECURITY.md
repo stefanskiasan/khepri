@@ -11,6 +11,8 @@ reports within 72 hours.
 
 ## Security invariants
 
+Why these exist and how each is enforced: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
 These are guarantees. Breaking one is a security bug:
 
 1. **Chrome sandbox stays on.** If it cannot start sandboxed, Khepri fails with
