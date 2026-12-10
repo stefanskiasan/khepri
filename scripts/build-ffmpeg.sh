@@ -18,6 +18,7 @@ FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 X264_COMMIT=b35605ace3ddf7c1a5d67a2eb553f034aef41d55   # branch "stable"
 LIBVPX_COMMIT=82615ff0733cd4063838c352bc2e2ab225f37ade # tag v1.17.0
 
+SCRIPT=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 OUT=$(mkdir -p "$1" && cd "$1" && pwd)
 WORK=${WORK:-$(mktemp -d)}
 PREFIX=$WORK/prefix
@@ -41,7 +42,7 @@ tar xf ffmpeg.tar.xz
 cp ffmpeg.tar.xz "$OUT/sources/ffmpeg-$FFMPEG_VERSION.tar.xz"
 git -C x264 archive --format=tar.gz --prefix="x264-$X264_COMMIT/" -o "$OUT/sources/x264-$X264_COMMIT.tar.gz" HEAD
 git -C libvpx archive --format=tar.gz --prefix="libvpx-$LIBVPX_COMMIT/" -o "$OUT/sources/libvpx-$LIBVPX_COMMIT.tar.gz" HEAD
-cp "$0" "$OUT/sources/build-ffmpeg.sh"
+cp "$SCRIPT" "$OUT/sources/build-ffmpeg.sh"
 
 # ---- x264 ------------------------------------------------------------------
 (cd x264 && ./configure --prefix="$PREFIX" --enable-static --enable-pic --disable-cli \
