@@ -23,10 +23,9 @@ name `khepri` belongs to an unrelated package. Outside a project use
 `npx @khepri-video/cli …`.
 
 The template already contains `.mcp.json` (the `khepri` MCP server),
-`AGENTS.md` and this skill. FFmpeg must be on the system
-(`brew install ffmpeg` / `apt install ffmpeg`); the engine and the headless
-browser download and verify themselves on first use (macOS, Linux; Windows
-via WSL 2).
+`AGENTS.md` and this skill. Only Node ≥ 22.18 is required: the engine, the
+headless browser and FFmpeg download and verify themselves on first use
+(macOS, Linux; Windows via WSL 2).
 
 ## 2. The loop: write → look → check → render
 

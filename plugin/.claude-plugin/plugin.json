@@ -1,6 +1,6 @@
 {
   "name": "khepri",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Make videos with code using Khepri: authoring skill + MCP server (see frames, lint layouts, render).",
   "author": { "name": "The Khepri Authors" },
   "homepage": "https://github.com/stefanskiasan/khepri",

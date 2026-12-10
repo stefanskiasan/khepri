@@ -13,7 +13,7 @@ through a small, auditable **Rust engine** — and AI agents can drive it.
 
 ## Quick start
 
-Requirements: Node ≥ 22.18 and FFmpeg (`brew install ffmpeg` / `apt install ffmpeg`).
+Requirements: Node ≥ 22.18. That's it.
 
 ```sh
 npm create khepri@latest my-video
@@ -22,8 +22,10 @@ npm run studio     # live preview: scrub, edit props, hot reload
 npm run render     # → out/video.mp4
 ```
 
-The engine and a pinned headless browser download on first use and are
-verified by SHA-256 before they run. Templates: `--template react` (default),
+The engine, a pinned headless browser and a static FFmpeg download on first
+use and are verified by SHA-256 before they run (FFmpeg is GPL and runs as a
+separate program; sources are in its [release](https://github.com/stefanskiasan/khepri/releases/tag/ffmpeg-9.1-khepri1).
+Set `KHEPRI_FFMPEG` to use your own). Templates: `--template react` (default),
 `html`, `vanilla`.
 
 > Packages live under [`@khepri-video`](https://www.npmjs.com/org/khepri-video)

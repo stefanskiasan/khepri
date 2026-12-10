@@ -1,4 +1,21 @@
 {
-  "release": null,
-  "checksums": {}
+  "release": "ffmpeg-9.1-khepri1",
+  "checksums": {
+    "aarch64-apple-darwin": {
+      "ffmpeg": "44418dd3222ae753504931447c2004e1209b31006b21a8eb4e32548bea2e7cb1",
+      "ffprobe": "f046a64c45ecaa3bb674132c7d4d15d0b46d2480f596130128d8120c14c8bba3"
+    },
+    "aarch64-unknown-linux-gnu": {
+      "ffmpeg": "fdb9f8766b5c9ff7e1f9f8528464bf99f7c7eacfa42ef8461f81966c387547ee",
+      "ffprobe": "ac6fca6de850a7eab50f2d15305ef5a19430d9557ffbab7255b6613b274ca9bb"
+    },
+    "x86_64-apple-darwin": {
+      "ffmpeg": "d801427479546e245284bd083716985637c8d495813d6fed19f174838f196494",
+      "ffprobe": "4e7fa5cec90dfef316bd3e31ae3591c34a847e87ecdd89e8a9fd63c7c6973344"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "ffmpeg": "76c25b92b770aaf14563367d581826ec86eb2c60a19d0b91e02d5b9431ba5558",
+      "ffprobe": "d33aa8993abe9b73ef971e6244f2cd267582c41a8e3a2ac38cffe1d7d499ca72"
+    }
+  }
 }

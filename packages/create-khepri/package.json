@@ -1,6 +1,6 @@
 {
   "name": "create-khepri",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Create a Khepri video project: npm create khepri@latest my-video",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,6 @@
     "node": ">=22.18"
   },
   "dependencies": {
-    "@khepri-video/cli": "0.2.0"
+    "@khepri-video/cli": "0.2.1"
   }
 }

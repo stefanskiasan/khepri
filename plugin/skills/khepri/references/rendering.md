@@ -46,5 +46,5 @@ Paths outside the project folder are refused.
 | `hold "…" was not released` | something never loaded; check the path/import |
 | text looks different on another machine | embed the font (`loadInter`/`loadFont`) |
 | `verify` mismatch | state carried across frames, `Date`, unseeded randomness or locale-dependent formatting |
-| `FFmpeg was not found` | install ffmpeg or set `KHEPRI_FFMPEG` |
+| `FFmpeg was not found` | only on platforms without a prebuilt FFmpeg: install ffmpeg or set `KHEPRI_FFMPEG` |
 | video element is invisible | give its container a size |
