@@ -89,7 +89,13 @@ for (const dir of PACKAGES) {
       join(stage, 'README.md'),
       `# ${pkg.name}\n\n${String(pkg.description ?? '')}\n\nPart of [Khepri](https://github.com/${REPO}) — deterministic, secure-by-default programmatic video.\n\n\`\`\`sh\nnpm create khepri@latest my-video\n\`\`\`\n`,
     );
-    const file = execFileSync('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', out], { cwd: stage }).toString().trim().split('\n').pop();
+    // npm is a .cmd script on Windows, which Node only runs through a shell (so quote the path).
+    const win = process.platform === 'win32';
+    const file = execFileSync(win ? 'npm.cmd' : 'npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', win ? `"${out}"` : out], { cwd: stage, shell: win })
+      .toString()
+      .trim()
+      .split(/\r?\n/)
+      .pop();
     console.log(`✓ ${pkg.name} → ${join(out, file!)}`);
   } finally {
     rmSync(stage, { recursive: true, force: true });
