@@ -191,7 +191,7 @@ jobs:
           psnr=$("$ff" -hide_banner -i cloud.mp4 -i local.mp4 -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p' | tail -1)
           echo "PSNR cloud vs local: $psnr dB"
           [ "$psnr" = inf ] || awk -v p="$psnr" 'BEGIN { exit !(p > 45) }'
-          "$ff" -hide_banner -i cloud.mp4 2>&1 | grep -q 'Audio: aac'
+          "${ff%/ffmpeg}/ffprobe" -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 cloud.mp4 | grep -q aac
 
   e2e-windows:
     name: End-to-end render (${{ matrix.os }}, no WSL)
