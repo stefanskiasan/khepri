@@ -184,7 +184,9 @@ jobs:
           npm run khepri -- cloud render examples/react/video.tsx --image khepri-worker:ci --chunks 3 \
             --cpu 500m --memory 1Gi --disk 2Gi -o cloud.mp4
           npm run khepri -- render examples/react/video.tsx -o local.mp4
-          test -z "$(kubectl get pods,networkpolicy -l khepri.video/run -o name)" || { echo "pods left behind"; exit 1; }
+          # Khepri deletes its pods without waiting; they must be gone shortly after.
+          kubectl wait --for=delete pod -l khepri.video/run --timeout=120s || true
+          test -z "$(kubectl get pods,networkpolicy -l khepri.video/run -o name)" || { echo "pods left behind"; kubectl get pods,networkpolicy -l khepri.video/run; exit 1; }
           ff="$HOME/.cache/khepri/ffmpeg/$(node -p "require('./packages/cli/src/ffmpeg.json').release")/ffmpeg"
           psnr=$("$ff" -hide_banner -i cloud.mp4 -i local.mp4 -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p' | tail -1)
           echo "PSNR cloud vs local: $psnr dB"
