@@ -62,6 +62,7 @@ fn source(chrome: &Path, bundle: &Path) -> Source {
         ffmpeg: None,
         size: None,
         transparent: false,
+        gl: khepri_browser::Gl::Off,
     }
 }
 
@@ -308,4 +309,72 @@ fn unsupported_worker_patterns_fail_loudly() {
         eprintln!("{name}: {err}");
         assert!(err.contains(want), "{name}: expected '{want}' in: {err}");
     }
+}
+
+#[test]
+fn webgl_is_off_by_default_and_deterministic_on_swiftshader() {
+    let Some(chrome) = chrome() else { return };
+    // Red when WebGL is unavailable; otherwise the frame number in green,
+    // drawn by WebGL (clear + a shaded triangle).
+    let setup = "const c = Object.assign(document.body.appendChild(document.createElement('canvas')), { width: 64, height: 64 });
+S.gl = c.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true });
+if (!S.gl) S.canvas = c;
+if (S.gl) {
+  const g = S.gl;
+  const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; };
+  const p = g.createProgram();
+  g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\\nin vec2 a; out vec2 v; void main() { v = a; gl_Position = vec4(a * 0.5, 0, 1); }'));
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float; in vec2 v; uniform float t; out vec4 o; void main() { o = vec4(sin(v.x * 9.0 + t) * 0.5 + 0.5, v.y * 0.5 + 0.5, cos(t), 1); }'));
+  g.linkProgram(p); g.useProgram(p);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 0, 1]), g.STATIC_DRAW);
+  g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+  S.t = g.getUniformLocation(p, 't');
+}";
+    let render = "if (!S.gl) { paint(255, 0, 0); return; }
+const g = S.gl;
+g.clearColor(0, frame * 8 / 255, 1, 1); g.clear(g.COLOR_BUFFER_BIT);
+g.uniform1f(S.t, t / 1000); g.drawArrays(g.TRIANGLES, 0, 3);";
+    let dir = bundle("webgl", &[("page.js", &page(8, setup, render))]);
+
+    let (off, _) = render_pngs(&chrome, &dir, 1).unwrap();
+    assert_eq!(
+        pixel(&off.join("frame-000003.png")),
+        [255, 0, 0],
+        "WebGL must be off by default"
+    );
+
+    let mut src = source(&chrome, &dir);
+    src.gl = khepri_browser::Gl::Cpu;
+    let out = dir.with_extension("gl");
+    let _ = std::fs::remove_dir_all(&out);
+    khepri_render::render(
+        &RenderOptions {
+            source: src.clone(),
+            output: out.clone(),
+            ffmpeg: PathBuf::from("ffmpeg-not-needed"),
+            frames: None,
+            crf: 18,
+            concurrency: 2,
+            loudness: None,
+            format: OutputFormat::PngSequence,
+            motion_blur: None,
+            segment: false,
+            cache: None,
+            otio: None,
+            lut: None,
+            hdr: None,
+        },
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(pixel(&out.join("frame-000003.png")), [0, 24, 255]);
+    let v = khepri_render::verify(&VerifyOptions {
+        source: src,
+        frames: None,
+        samples: 8,
+        save_diffs: None,
+    })
+    .unwrap();
+    assert!(v.mismatches.is_empty(), "{:?}", v.mismatches);
 }

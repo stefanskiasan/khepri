@@ -30,7 +30,7 @@ const MAX_SEGMENT_BYTES = 8 * 1024 ** 3;
 const MAX_RUN_BYTES = 32 * 1024 ** 3;
 const MAX_SIDECAR_BYTES = 1024 ** 2;
 /** Render options forwarded to every worker (each takes one value). */
-const FORWARDED = ['--props', '--crf', '--size', '--seed', '--motion-blur', '--shutter'];
+const FORWARDED = ['--props', '--crf', '--size', '--seed', '--motion-blur', '--shutter', '--gl'];
 /** Options for the local join step. */
 const CONCAT_OPTIONS = ['--loudness'];
 

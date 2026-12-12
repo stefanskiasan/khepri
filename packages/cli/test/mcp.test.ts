@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { blenderToolOptions, colorArgs, handle, insideRoot, mcpImportRoots, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
+import { blenderToolOptions, colorArgs, commonArgs, handle, insideRoot, mcpImportRoots, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
 
 const root = '/work/space';
 
@@ -145,5 +145,15 @@ test('khepri_blender: scene and clip stay in the workspace, settings are validat
   } finally {
     rmSync(ws, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('WebGL is opt-in: gl is validated and forwarded to every render tool', () => {
+  assert.deepEqual(commonArgs({ entry: 'v.ts' }), []);
+  assert.deepEqual(commonArgs({ entry: 'v.ts', gl: 'cpu' }), ['--gl', 'cpu']);
+  assert.throws(() => commonArgs({ entry: 'v.ts', gl: '--no-sandbox' }), /gl must be/);
+  for (const name of ['khepri_info', 'khepri_frame', 'khepri_check', 'khepri_verify', 'khepri_render']) {
+    const tool = TOOLS.find((t) => t.name === name) as any;
+    assert.deepEqual(tool?.inputSchema.properties.gl.enum, ['off', 'cpu', 'gpu'], name);
   }
 });

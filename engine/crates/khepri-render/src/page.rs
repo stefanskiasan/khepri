@@ -80,10 +80,12 @@ impl Engine {
         root: PathBuf,
         verbose: bool,
         ffmpeg: Option<PathBuf>,
+        gl: khepri_browser::Gl,
     ) -> Result<Self, RenderError> {
         let (browser, events) = Browser::launch(&LaunchOptions {
             executable: chrome.to_path_buf(),
             extra_args: vec![],
+            gl,
         })
         .map_err(|e| RenderError::Browser(e.to_string()))?;
         let shared = Arc::new(Shared {

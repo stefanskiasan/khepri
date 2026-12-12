@@ -107,13 +107,19 @@ const common = {
   entry: { type: 'string', description: 'Composition entry (.ts, .tsx, .html) or bundle directory, relative to the workspace' },
   props: { type: 'object', description: 'Props (validated by the composition schema)' },
   size: { type: 'string', description: 'Composition size label (e.g. "9:16") or index' },
+  gl: {
+    type: 'string',
+    enum: ['off', 'cpu', 'gpu'],
+    description:
+      'WebGL for 3D (Three.js, glTF). Off by default. cpu: SwiftShader, identical pixels on every machine (use this); gpu: faster, pixels depend on the GPU.',
+  },
 };
 
 export const TOOLS = [
   {
     name: 'khepri_info',
     description: 'Composition metadata: id, fps, duration in frames, size, all offered sizes.',
-    inputSchema: { type: 'object', properties: { entry: common.entry }, required: ['entry'] },
+    inputSchema: { type: 'object', properties: { entry: common.entry, gl: common.gl }, required: ['entry'] },
   },
   {
     name: 'khepri_frame',
@@ -247,8 +253,12 @@ async function withBundle<T>(root: string, entry: unknown, fn: (dir: string) => 
   }
 }
 
-function commonArgs(a: Json): string[] {
+export function commonArgs(a: Json): string[] {
   const out: string[] = [];
+  if (a.gl !== undefined) {
+    if (a.gl !== 'off' && a.gl !== 'cpu' && a.gl !== 'gpu') throw new McpError('gl must be "off", "cpu" or "gpu"');
+    out.push('--gl', a.gl);
+  }
   if (a.props !== undefined) out.push('--props', JSON.stringify(a.props));
   if (typeof a.size === 'string' || typeof a.size === 'number') out.push('--size', String(a.size));
   return out;
@@ -274,7 +284,7 @@ export async function callTool(root: string, name: string, a: Json): Promise<Too
   switch (name) {
     case 'khepri_info':
       return withBundle(root, a.entry, async (dir) => {
-        const r = await runEngine(['info', dir]);
+        const r = await runEngine(['info', dir, ...commonArgs({ gl: a.gl })]);
         return r.code === 0 ? text(r.stdout) : text(r.stderr, true);
       });
     case 'khepri_frame': {

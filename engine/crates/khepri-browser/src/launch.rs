@@ -57,6 +57,60 @@ pub struct LaunchOptions {
     pub executable: PathBuf,
     /// Extra flags. Flags that weaken security are rejected.
     pub extra_args: Vec<String>,
+    /// WebGL/WebGPU in the page (off unless the user asks for it).
+    pub gl: Gl,
+}
+
+/// How the page may use WebGL (and WebGPU).
+///
+/// Composition code is untrusted, and the 3D APIs are a large attack
+/// surface, so they stay off unless the user asks for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Gl {
+    /// No 3D APIs at all (the default).
+    #[default]
+    Off,
+    /// WebGL on SwiftShader, Chrome's CPU renderer: the same pixels on every
+    /// machine with the same Khepri, slower than a GPU.
+    Cpu,
+    /// WebGL on the machine's GPU: fast, but pixels may differ between GPUs
+    /// and drivers (reproducible on the same machine).
+    Gpu,
+}
+
+impl Gl {
+    /// The Chrome flags for this mode.
+    #[must_use]
+    pub fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Off => &["--disable-3d-apis"],
+            // Chrome calls this "unsafe" because SwiftShader is not meant
+            // as a fallback for arbitrary websites; it still runs inside
+            // Chrome's GPU process sandbox. Khepri only uses it on request.
+            Self::Cpu => &["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+            Self::Gpu => &["--enable-gpu"],
+        }
+    }
+
+    /// Parses `off`, `cpu` or `gpu`.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "off" => Some(Self::Off),
+            "cpu" => Some(Self::Cpu),
+            "gpu" => Some(Self::Gpu),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Cpu => "cpu",
+            Self::Gpu => "gpu",
+        }
+    }
 }
 
 /// Flags Khepri refuses to pass, even on request.
@@ -74,7 +128,7 @@ const FORBIDDEN_FLAGS: &[&str] = &[
     "--no-zygote",
 ];
 
-fn base_args(profile: &Path) -> Vec<String> {
+fn base_args(profile: &Path, gl: Gl) -> Vec<String> {
     let mut a: Vec<String> = [
         "--remote-debugging-pipe",
         "--headless",
@@ -117,6 +171,7 @@ fn base_args(profile: &Path) -> Vec<String> {
     .into_iter()
     .map(String::from)
     .collect();
+    a.extend(gl.args().iter().map(|s| (*s).to_owned()));
     a.push(format!("--user-data-dir={}", profile.display()));
     a.push("about:blank".into());
     a
@@ -174,7 +229,7 @@ impl Browser {
         }
         let profile = unique_profile_dir()?;
         let mut cmd = Command::new(&opts.executable);
-        cmd.args(base_args(&profile))
+        cmd.args(base_args(&profile, opts.gl))
             .args(&opts.extra_args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -368,11 +423,25 @@ mod tests {
 
     #[test]
     fn base_args_never_weaken_security() {
-        let args = base_args(Path::new("/tmp/x"));
-        for f in FORBIDDEN_FLAGS {
-            assert!(!args.iter().any(|a| a.starts_with(f)), "{f}");
+        for gl in [Gl::Off, Gl::Cpu, Gl::Gpu] {
+            let args = base_args(Path::new("/tmp/x"), gl);
+            for f in FORBIDDEN_FLAGS {
+                assert!(!args.iter().any(|a| a.starts_with(f)), "{f}");
+            }
         }
+        let args = base_args(Path::new("/tmp/x"), Gl::Off);
         assert!(args.contains(&"--remote-debugging-pipe".to_owned()));
+        assert!(args.contains(&"--disable-3d-apis".to_owned()));
+    }
+
+    #[test]
+    fn gl_modes() {
+        for gl in [Gl::Off, Gl::Cpu, Gl::Gpu] {
+            assert_eq!(Gl::parse(gl.name()), Some(gl));
+        }
+        assert_eq!(Gl::parse("vulkan"), None);
+        assert_eq!(Gl::default(), Gl::Off);
+        assert!(!base_args(Path::new("/x"), Gl::Cpu).contains(&"--disable-3d-apis".to_owned()));
     }
 
     #[test]
@@ -380,6 +449,7 @@ mod tests {
         let opts = LaunchOptions {
             executable: PathBuf::from("/nonexistent"),
             extra_args: vec!["--no-sandbox".into()],
+            gl: Gl::Off,
         };
         assert!(matches!(
             Browser::launch(&opts),

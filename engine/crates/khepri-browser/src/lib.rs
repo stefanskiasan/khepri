@@ -14,7 +14,7 @@ mod launch;
 pub use install::{
     CHROME_VERSION, InstallError, cache_dir, current_platform, install, installed_executable,
 };
-pub use launch::{Browser, LaunchError, LaunchOptions};
+pub use launch::{Browser, Gl, LaunchError, LaunchOptions};
 
 use std::path::PathBuf;
 
