@@ -4,7 +4,7 @@
  *   npx khepri render examples/three/video.ts --gl cpu -o three.mp4
  *
  * WebGL is off unless you ask for it: `--gl cpu` renders on SwiftShader
- * (identical pixels on every machine), `--gl gpu` on your graphics card
+ * (identical pixels on machines of the same CPU type), `--gl gpu` on your graphics card
  * (faster; pixels may differ between GPUs).
  *
  * The scene is a pure function of time: every frame sets the camera, the

@@ -156,7 +156,7 @@ Three.js (or plain WebGL), load `.glb` models, and set the scene from the
 frame's time. WebGL is **off** unless you turn it on:
 
 ```sh
-npx khepri render video.ts --gl cpu -o out.mp4   # SwiftShader: same pixels on every machine
+npx khepri render video.ts --gl cpu -o out.mp4   # SwiftShader: same pixels on every machine of one CPU type
 npx khepri render video.ts --gl gpu -o out.mp4   # your GPU: faster, pixels depend on the GPU
 ```
 
@@ -167,9 +167,13 @@ mixer.setTime(seconds);                                // in render(): absolute 
 renderer.render(scene, camera);
 ```
 
-- `--gl cpu` is the one to use for deterministic output: CI checks that a
-  Three.js frame is byte-identical on Linux, Windows and macOS. `--gl gpu`
-  is reproducible on one machine, but GPUs and drivers round differently.
+- `--gl cpu` is the one to use for deterministic output. Every render is
+  reproducible, and machines with the same CPU architecture agree byte for
+  byte: CI checks that a Three.js frame is identical on Linux x64, Windows
+  x64 and Windows on ARM (which runs the x64 build). Apple Silicon (arm64)
+  rounds a few pixels differently, so render final videos on one
+  architecture. `--gl gpu` is reproducible on one machine, but GPUs and
+  drivers round differently.
 - Create the renderer with `preserveDrawingBuffer: true` and
   `setPixelRatio(1)`; draw once per `render()` call, no animation loop.
 - Bundles can import `.glb` (self-contained glTF), `.hdr` and `.ktx2`.

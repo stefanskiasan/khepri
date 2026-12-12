@@ -68,13 +68,13 @@ npx khepri sequence renders/ --fps 24 -o shot.mov   # existing PNG/JPEG/WebP/TIF
 
     <h2 id="three">3D in the browser (Three.js, glTF)</h2>
     <p>Three.js or plain WebGL runs inside the composition: load <code>.glb</code> models in <code>setup</code>, set camera, objects and animations from the frame's time in <code>render</code>, and draw once. WebGL is <strong>off</strong> unless you turn it on.</p>
-<pre><code>npx khepri render video.ts --gl cpu -o out.mp4   # SwiftShader: same pixels on every machine
+<pre><code>npx khepri render video.ts --gl cpu -o out.mp4   # SwiftShader: same pixels on every machine of one CPU type
 npx khepri render video.ts --gl gpu -o out.mp4   # your GPU: faster, pixels depend on the GPU</code></pre>
 <pre><code>import model from './ring.glb';
 const gltf = await new GLTFLoader().loadAsync(model);   // setup
 mixer.setTime(seconds);                                // render: absolute time, never update(delta)
 renderer.render(scene, camera);</code></pre>
-    <p>Use <code>--gl cpu</code> for deterministic output; CI checks that a Three.js frame is byte-identical on Linux, Windows and macOS. Create the renderer with <code>preserveDrawingBuffer: true</code> and <code>setPixelRatio(1)</code>. WebGL is opt-in because composition code is treated as untrusted and the 3D APIs are a large part of Chrome's attack surface; Chrome's sandbox stays on in every mode. Bundles can import <code>.glb</code>, <code>.hdr</code> and <code>.ktx2</code>.</p>
+    <p>Use <code>--gl cpu</code> for deterministic output; every render is reproducible, and machines with the same CPU architecture agree byte for byte (CI checks Linux x64, Windows x64 and Windows on ARM). Apple Silicon rounds a few pixels differently, so render final videos on one architecture. Create the renderer with <code>preserveDrawingBuffer: true</code> and <code>setPixelRatio(1)</code>. WebGL is opt-in because composition code is treated as untrusted and the 3D APIs are a large part of Chrome's attack surface; Chrome's sandbox stays on in every mode. Bundles can import <code>.glb</code>, <code>.hdr</code> and <code>.ktx2</code>.</p>
 
     <h2 id="cloud">Rendering on Kubernetes</h2>
     <p><code>khepri cloud render</code> splits the video into segments, renders each in its own short-lived pod and joins them locally — using only <code>kubectl</code> with your own credentials (no stored secrets, no shared storage).</p>

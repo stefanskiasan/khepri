@@ -91,7 +91,7 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
   Renders are cached; servers without a GPU need `--engine cycles`.
   `khepri sequence <folder> --fps N` packs existing PNG/EXR frames.
 - **3D in the browser (Three.js):** WebGL is off unless rendered with
-  `--gl cpu` (SwiftShader, identical everywhere — use this) or `--gl gpu`
+  `--gl cpu` (SwiftShader, identical per CPU architecture — use this) or `--gl gpu`
   (MCP: `gl: "cpu"`). `new THREE.WebGLRenderer({ preserveDrawingBuffer: true })`,
   `setPixelRatio(1)`, load `.glb` models in `setup` (`await
   new GLTFLoader().loadAsync(url)`), and in `render()` set everything from
