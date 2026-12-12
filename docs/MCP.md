@@ -40,7 +40,8 @@ then `/plugin install khepri@khepri` (skill + MCP server).
 | `khepri_blender` | renders a `.blend` scene with the user's Blender into a lossless `.mov` clip for `<Video>` (`fps`, `frames`, `engine`, `device`, `force`); cached |
 | `khepri_sequence` | packs a folder of numbered PNG/JPEG/WebP/TIFF/EXR frames into a lossless `.mov` clip |
 
-`props` and `size` (e.g. `"9:16"`) work everywhere. A typical agent loop is
+`props` and `size` (e.g. `"9:16"`) work everywhere. `gl` (`"cpu"` or
+`"gpu"`) turns on WebGL for Three.js scenes; it is off by default. A typical agent loop is
 *edit code → `khepri_frame` → look → `khepri_check` → fix → `khepri_render`*.
 
 **3D:** connect a Blender MCP server as well (Blender 5.1+ ships one as an
@@ -56,6 +57,8 @@ Film › Transparent for alpha.
   tool errors.
 - Rendering runs in the engine's sandbox: the Chrome sandbox is on, the
   network is blocked, and only bundle files are served.
+- WebGL is off unless the caller passes `gl`; Chrome's sandbox stays on in
+  every mode.
 - `khepri_blender` starts the user's Blender, which is **not** sandboxed by
   Khepri. Python auto-run and network access are switched off on its command
   line, the scene and clip must be inside the workspace, and the tool cannot

@@ -149,6 +149,37 @@ import ring from './ring.mov';
 
 See [`examples/blender`](examples/blender).
 
+### 3D in the browser (Three.js, glTF)
+
+Real-time 3D runs inside the composition, like everything else: draw with
+Three.js (or plain WebGL), load `.glb` models, and set the scene from the
+frame's time. WebGL is **off** unless you turn it on:
+
+```sh
+npx khepri render video.ts --gl cpu -o out.mp4   # SwiftShader: same pixels on every machine
+npx khepri render video.ts --gl gpu -o out.mp4   # your GPU: faster, pixels depend on the GPU
+```
+
+```ts
+import model from './ring.glb';
+const gltf = await new GLTFLoader().loadAsync(model);   // in setup()
+mixer.setTime(seconds);                                // in render(): absolute time, never update(delta)
+renderer.render(scene, camera);
+```
+
+- `--gl cpu` is the one to use for deterministic output: CI checks that a
+  Three.js frame is byte-identical on Linux, Windows and macOS. `--gl gpu`
+  is reproducible on one machine, but GPUs and drivers round differently.
+- Create the renderer with `preserveDrawingBuffer: true` and
+  `setPixelRatio(1)`; draw once per `render()` call, no animation loop.
+- Bundles can import `.glb` (self-contained glTF), `.hdr` and `.ktx2`.
+- Why opt-in: composition code is treated as untrusted, and WebGL is a large
+  part of Chrome's attack surface. Chrome's sandbox stays on in every mode.
+- The flag works for `render`, `verify`, `check`, `info` and
+  `cloud render`, and as `gl` on the MCP tools.
+
+See [`examples/three`](examples/three).
+
 ## Developing Khepri
 
 ```sh
@@ -226,6 +257,8 @@ examples/html-gsap plain HTML, GSAP timeline, CSS animation, video, audio
 examples/lower-third transparent, responsive name banner (ProRes/WebM alpha, motion blur)
 examples/captions  TransitionSeries (slide, wipe, iris) + karaoke captions from .srt
 examples/worker    Web Workers: Julia set computed in a worker + OffscreenCanvas animation
+examples/blender   3D from Blender: a lossless clip with alpha under an HTML title
+examples/three     Three.js + a glTF model with its Blender animation (--gl cpu)
 spec/              cross-language conformance corpora
 docs/              architecture (German), threat model, README hero (docs/media/hero.tsx)
 site/              documentation website, plain HTML/CSS (`node scripts/site.ts --out _site` adds the gallery)
