@@ -13,8 +13,9 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { blender, parseBlenderArgs, parseFps, sequence, type BlenderOptions } from './blender.ts';
 import { bundleAny } from './bundle.ts';
-import { ready } from './engine.ts';
+import { ensureFfmpeg, ready } from './engine.ts';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -161,7 +162,63 @@ export const TOOLS = [
       required: ['entry', 'output'],
     },
   },
+  {
+    name: 'khepri_blender',
+    description:
+      "Render a Blender scene (.blend, inside the workspace) with the user's own Blender install into a lossless .mov clip " +
+      '(alpha kept with Film › Transparent) for <Video src>. Build the scene with a Blender MCP server, then call this. ' +
+      "fps must equal the scene's frame rate. Cached: unchanged scene + settings are not rendered again. " +
+      'Blender runs outside the sandbox with Python auto-run and network off; only use scenes you trust.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blend: { type: 'string', pattern: '\\.[bB][lL][eE][nN][dD]$', description: 'Scene file inside the workspace' },
+        output: { type: 'string', pattern: '\\.[mM][oO][vV]$', description: 'Clip path (.mov) inside the workspace' },
+        fps: { type: 'string', description: 'Frame rate of the scene, e.g. "30" or "24000/1001" (default 30)' },
+        frames: { type: 'string', pattern: '^\\d+-\\d+$', description: 'Inclusive Blender frame range A-B (default: the scene range)' },
+        engine: { type: 'string', enum: ['eevee', 'cycles', 'workbench'], description: "Render engine (default: the scene's). EEVEE needs a GPU." },
+        device: { type: 'string', enum: ['CPU', 'METAL', 'CUDA', 'OPTIX', 'HIP', 'ONEAPI'], description: 'Cycles device' },
+        force: { type: 'boolean', description: 'Render even if the cached clip is up to date' },
+      },
+      required: ['blend', 'output'],
+    },
+  },
+  {
+    name: 'khepri_sequence',
+    description: 'Pack a folder of numbered PNG/JPEG/WebP/TIFF/EXR frames (inside the workspace) into a lossless .mov clip for <Video src>.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: 'Folder with the frames, inside the workspace' },
+        output: { type: 'string', pattern: '\\.[mM][oO][vV]$', description: 'Clip path (.mov) inside the workspace' },
+        fps: { type: 'string', description: 'Frame rate the frames were made for, e.g. "30"' },
+      },
+      required: ['folder', 'output', 'fps'],
+    },
+  },
 ] as const;
+
+/** Validated `khepri blender` options for the MCP tool (never a caller-chosen Blender binary). */
+export function blenderToolOptions(root: string, a: Json): BlenderOptions {
+  const blend = realInsideRoot(root, a.blend, 'blend');
+  const output = writableInsideRoot(root, a.output, 'output');
+  const argv = ['scene.blend', '-o', 'clip.mov'];
+  for (const [k, flag] of [['fps', '--fps'], ['frames', '--frames'], ['engine', '--engine'], ['device', '--device']] as const) {
+    if (a[k] === undefined) continue;
+    if (typeof a[k] !== 'string') throw new McpError(`${k} must be a string`);
+    argv.push(flag, a[k]);
+  }
+  if (a.force === true) argv.push('--force');
+  return { ...parseBlenderArgsChecked(argv), blend, out: output };
+}
+
+function parseBlenderArgsChecked(argv: string[]): BlenderOptions {
+  try {
+    return parseBlenderArgs(argv);
+  } catch (e) {
+    throw new McpError((e as Error).message);
+  }
+}
 
 async function runEngine(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   const engine = await ready();
@@ -261,6 +318,30 @@ export async function callTool(root: string, name: string, a: Json): Promise<Too
         return text(r.stderr, r.code !== 0);
       });
     }
+    case 'khepri_blender':
+    case 'khepri_sequence': {
+      const lines: string[] = [];
+      const log = (m: string) => lines.push(m);
+      if (name === 'khepri_blender') {
+        const o = blenderToolOptions(root, a);
+        if (!/\.blend$/i.test(o.blend) || !/\.mov$/i.test(o.out)) throw new McpError('blend must be a .blend file and output a .mov path');
+        await ensureFfmpeg(log);
+        await blender(o, log);
+      } else {
+        const folder = realInsideRoot(root, a.folder, 'folder');
+        const out = writableInsideRoot(root, a.output, 'output');
+        if (!/\.mov$/i.test(out)) throw new McpError('output must end in .mov');
+        let fps: string;
+        try {
+          fps = parseFps(typeof a.fps === 'string' ? a.fps : String(a.fps ?? ''));
+        } catch (e) {
+          throw new McpError((e as Error).message);
+        }
+        await ensureFfmpeg(log);
+        await sequence({ input: folder, out, fps }, log);
+      }
+      return text(lines.join('\n'));
+    }
     default:
       throw new McpError(`unknown tool "${name}"`);
   }
@@ -287,7 +368,8 @@ export async function handle(root: string, req: Request, version: string): Promi
           serverInfo: { name: 'khepri', version },
           instructions:
             'Khepri renders deterministic videos from code. Use khepri_info to inspect, khepri_frame to look at frames, ' +
-            'khepri_check for layout problems, khepri_verify to prove determinism, khepri_render to produce files.',
+            'khepri_check for layout problems, khepri_verify to prove determinism, khepri_render to produce files. ' +
+            '3D: build a scene with a Blender MCP server, turn it into a clip with khepri_blender, place it with <Video src>.',
         });
       }
       case 'ping':

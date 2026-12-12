@@ -1,0 +1,21 @@
+{
+  "name": "@khepri-video/example-blender",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@khepri-video/core": "0.3.1",
+    "@khepri-video/fonts": "0.3.1",
+    "@khepri-video/react": "0.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "scripts": {
+    "clip": "khepri blender scene.blend --fps 30 -o ring.mov",
+    "render": "npm run clip && khepri render video.tsx -o blender.mp4",
+    "verify": "npm run clip && khepri verify video.tsx",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "license": "Apache-2.0"
+}

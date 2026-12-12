@@ -37,9 +37,17 @@ then `/plugin install khepri@khepri` (skill + MCP server).
 | `khepri_check` | layout lint as JSON: offscreen and clipped text, tiny text, 9:16 safe areas |
 | `khepri_verify` | proves determinism: two fresh browsers, opposite orders, pixel hashes |
 | `khepri_render` | renders a file: mp4, mov (ProRes alpha), webm (alpha), gif, or a PNG directory; `otio: true` (or `otioOutput`, a `.otio` path inside the workspace) also writes an OpenTimelineIO timeline |
+| `khepri_blender` | renders a `.blend` scene with the user's Blender into a lossless `.mov` clip for `<Video>` (`fps`, `frames`, `engine`, `device`, `force`); cached |
+| `khepri_sequence` | packs a folder of numbered PNG/JPEG/WebP/TIFF/EXR frames into a lossless `.mov` clip |
 
 `props` and `size` (e.g. `"9:16"`) work everywhere. A typical agent loop is
 *edit code → `khepri_frame` → look → `khepri_check` → fix → `khepri_render`*.
+
+**3D:** connect a Blender MCP server as well (Blender 5.1+ ships one as an
+add-on). The agent builds and animates the scene there, saves it inside the
+workspace, calls `khepri_blender` and places the clip with `<Video src>`.
+Set the scene's frame rate to the composition's fps and enable
+Film › Transparent for alpha.
 
 ## Security
 
@@ -48,6 +56,10 @@ then `/plugin install khepri@khepri` (skill + MCP server).
   tool errors.
 - Rendering runs in the engine's sandbox: the Chrome sandbox is on, the
   network is blocked, and only bundle files are served.
+- `khepri_blender` starts the user's Blender, which is **not** sandboxed by
+  Khepri. Python auto-run and network access are switched off on its command
+  line, the scene and clip must be inside the workspace, and the tool cannot
+  be pointed at a different executable. Only render scenes you trust.
 - Covered by `packages/cli/test/mcp.test.ts`.
 
 ## Workspace boundary

@@ -507,6 +507,21 @@ pub(crate) fn finish_audio_into(
         }
         Ok(())
     };
+    // Silent sources (a video without an audio stream) have nothing to mix.
+    let audible: Vec<khepri_audio::Clip>;
+    let clips = match khepri_encode::video::find_ffprobe(ffmpeg) {
+        Some(ffprobe) if !clips.is_empty() => {
+            let mut keep = Vec::with_capacity(clips.len());
+            for c in clips {
+                if khepri_audio::has_audio(&ffprobe, &c.path)? {
+                    keep.push(c.clone());
+                }
+            }
+            audible = keep;
+            &audible[..]
+        }
+        _ => clips,
+    };
     if clips.is_empty() {
         place_video()?;
         return Ok(None);

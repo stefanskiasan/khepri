@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { colorArgs, handle, insideRoot, mcpImportRoots, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
+import { blenderToolOptions, colorArgs, handle, insideRoot, mcpImportRoots, otioArg, TOOLS, writableInsideRoot } from '../src/mcp.ts';
 
 const root = '/work/space';
 
@@ -117,5 +117,33 @@ test('MCP bundles may use dependencies hoisted above the workspace (npm workspac
     assert.deepEqual(mcpImportRoots(ws), [ws, join(base, 'node_modules')]);
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('khepri_blender: scene and clip stay in the workspace, settings are validated, no caller-chosen Blender', async () => {
+  const ws = realpathSync(mkdtempSync(join(tmpdir(), 'khepri-mcp-ws-')));
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'khepri-mcp-out-')));
+  try {
+    writeFileSync(join(ws, 'scene.blend'), 'x');
+    writeFileSync(join(outside, 'evil.blend'), 'x');
+    symlinkSync(join(outside, 'evil.blend'), join(ws, 'link.blend'));
+    const o = blenderToolOptions(ws, { blend: 'scene.blend', output: 'clips/ring.mov', fps: '24', frames: '1-10', engine: 'cycles', device: 'CPU', blender: '/tmp/evil' });
+    assert.equal(o.blend, join(ws, 'scene.blend'));
+    assert.equal(o.out, join(ws, 'clips', 'ring.mov'));
+    assert.deepEqual([o.fps, o.frames, o.engine, o.device, o.blender], ['24', [1, 10], 'CYCLES', 'CPU', undefined]);
+    assert.throws(() => blenderToolOptions(ws, { blend: '../x.blend', output: 'a.mov' }), /outside the workspace/);
+    assert.throws(() => blenderToolOptions(ws, { blend: 'link.blend', output: 'a.mov' }), /outside the workspace/);
+    assert.throws(() => blenderToolOptions(ws, { blend: 'scene.blend', output: '../a.mov' }), /outside the workspace/);
+    assert.throws(() => blenderToolOptions(ws, { blend: 'scene.blend', output: 'a.mov', engine: 'unreal' }), /--engine/);
+    assert.throws(() => blenderToolOptions(ws, { blend: 'scene.blend', output: 'a.mov', fps: 30 }), /fps must be a string/);
+    assert.throws(() => blenderToolOptions(ws, { blend: 'scene.blend', output: 'a.mov', fps: '30;rm -rf' }), /--fps/);
+    const r = (await handle(ws, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'khepri_sequence', arguments: { folder: '../', output: 'a.mov', fps: '30' } } }, '0.0.1')) as any;
+    assert.equal(r.result.isError, true);
+    assert.match(r.result.content[0].text, /outside the workspace/);
+    const schema = TOOLS.find((t) => t.name === 'khepri_blender')!.inputSchema.properties as Record<string, unknown>;
+    assert.ok(!('blender' in schema), 'agents cannot point the tool at an executable');
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });

@@ -58,6 +58,14 @@ npx khepri render src/video.tsx -o out/clip.mp4 --size all                     #
     <h2 id="otio">Editable timeline (OpenTimelineIO)</h2>
     <p><code>--otio</code> writes <code>&lt;output&gt;.otio</code> next to the video for DaVinci Resolve, Premiere (via adapters) and the OTIO tools: the rendered file on a video track, every audio clip on audio tracks, named sequences (<code>&lt;Sequence name="Intro"&gt;</code>, <code>data-name</code> in HTML) as markers and captions as clip markers. Times are exact frame counts, paths are relative, and audio sources are copied to <code>&lt;file&gt;.otio.media/</code>.</p>
 
+    <h2 id="blender">3D from Blender</h2>
+    <p>Build a scene in Blender — by hand or with an AI agent through a Blender MCP server — and use the render like any other clip. Your own Blender install renders the frames; Khepri packs them into a lossless, frame-exact clip (PNG in QuickTime, alpha kept).</p>
+<pre><code>npx khepri blender scene.blend --fps 30 -o ring.mov
+npx khepri sequence renders/ --fps 24 -o shot.mov   # existing PNG/JPEG/WebP/TIFF/EXR frames</code></pre>
+<pre><code>import ring from './ring.mov';
+&lt;Video src={ring} fit="contain" /&gt;</code></pre>
+    <p><code>--fps</code> must equal the scene's frame rate; enable Film › Transparent for alpha. Renders are cached by scene, settings and Blender version (<code>--force</code> re-renders). EEVEE needs a GPU; on servers use <code>--engine cycles</code>. Blender is not bundled and runs no Python from Khepri: it is called with Python auto-run and network access off, but outside Khepri's sandbox — render scenes you trust.</p>
+
     <h2 id="cloud">Rendering on Kubernetes</h2>
     <p><code>khepri cloud render</code> splits the video into segments, renders each in its own short-lived pod and joins them locally — using only <code>kubectl</code> with your own credentials (no stored secrets, no shared storage).</p>
 <pre><code>npx khepri cloud render src/video.tsx --image &lt;registry&gt;/khepri-worker@sha256:… --chunks 8 -o out.mp4</code></pre>

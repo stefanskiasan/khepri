@@ -61,7 +61,8 @@ To have Khepri available in every project, install the plugin:
 
 MCP tools: `khepri_frame` (a frame as an image), `khepri_check` (layout lint,
 incl. TikTok/Reels safe areas), `khepri_render`, `khepri_verify`,
-`khepri_info` — confined to the project folder. See [docs/MCP.md](docs/MCP.md).
+`khepri_info`, `khepri_blender` and `khepri_sequence` (3D clips, see below) —
+confined to the project folder. See [docs/MCP.md](docs/MCP.md).
 
 ## Rendering
 
@@ -115,6 +116,38 @@ npx khepri render src/video.tsx -o out/hdr.webm --hdr pq    # VP9 profile 2, BT.
   widely supported by software players and YouTube, but often not
   hardware-decoded). GIF and PNG sequences are refused.
 - With both, the LUT runs first (on SDR), then the HDR conversion.
+
+### 3D from Blender
+
+Build a scene in Blender — by hand or with an AI agent through a Blender MCP
+server — and use the render like any other clip:
+
+```sh
+npx khepri blender scene.blend --fps 30 -o ring.mov       # your Blender install renders, Khepri packs
+npx khepri blender scene.blend --engine cycles --device METAL --frames 1-120
+npx khepri sequence renders/ --fps 24 -o shot.mov          # any PNG/JPEG/WebP/TIFF/EXR frames
+```
+
+```tsx
+import ring from './ring.mov';
+<Video src={ring} fit="contain" />   // alpha kept when the scene uses Film › Transparent
+```
+
+- The clip is lossless (PNG frames in QuickTime, 8-bit RGBA) and frame-exact,
+  so the composition stays deterministic. `--fps` must equal the scene's
+  frame rate (Output › Frame Rate).
+- Renders are cached: an unchanged `.blend` with the same settings and
+  Blender version is not rendered again (`--force` re-renders). Textures the
+  scene links from other files are not part of the cache key.
+- Blender is **not** bundled and Khepri runs no Python inside it: it only
+  calls Blender's command line (`-b -Y --offline-mode … -a`), with Python
+  auto-run and network access off. Blender runs outside Khepri's sandbox
+  with your rights — render scenes you trust. Found via `--blender`,
+  `KHEPRI_BLENDER`, `PATH` or the usual install folders.
+- EEVEE needs a GPU; on servers without one use `--engine cycles`.
+- OpenEXR frames are converted from linear light to sRGB.
+
+See [`examples/blender`](examples/blender).
 
 ## Developing Khepri
 
