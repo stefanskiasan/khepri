@@ -58,7 +58,7 @@ impl fmt::Display for RenderError {
                     write!(
                         f,
                         "\nhint: WebGL is off unless you ask for it: render with --gl cpu \
-                         (SwiftShader, identical pixels on every machine) or --gl gpu (faster, \
+                         (SwiftShader, identical pixels on machines of the same CPU type) or --gl gpu (faster, \
                          pixels depend on the GPU)"
                     )?;
                 }

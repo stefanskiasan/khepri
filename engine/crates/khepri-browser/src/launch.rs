@@ -71,7 +71,8 @@ pub enum Gl {
     #[default]
     Off,
     /// WebGL on SwiftShader, Chrome's CPU renderer: the same pixels on every
-    /// machine with the same Khepri, slower than a GPU.
+    /// machine with the same Khepri and CPU architecture (x86-64 and arm64
+    /// round slightly differently), slower than a GPU.
     Cpu,
     /// WebGL on the machine's GPU: fast, but pixels may differ between GPUs
     /// and drivers (reproducible on the same machine).

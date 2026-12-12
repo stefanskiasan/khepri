@@ -111,7 +111,7 @@ const common = {
     type: 'string',
     enum: ['off', 'cpu', 'gpu'],
     description:
-      'WebGL for 3D (Three.js, glTF). Off by default. cpu: SwiftShader, identical pixels on every machine (use this); gpu: faster, pixels depend on the GPU.',
+      'WebGL for 3D (Three.js, glTF). Off by default. cpu: SwiftShader, identical pixels on machines of the same CPU architecture (use this); gpu: faster, pixels depend on the GPU.',
   },
 };
 

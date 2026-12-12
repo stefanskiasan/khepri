@@ -19,7 +19,7 @@ USAGE:
                                      T: react (default), html, vanilla, captions, promo, chart
   khepri render <entry.ts|.tsx|.html|bundle-dir> [-o out.mp4] [-j N] [--props JSON] [--frames A-B] [--crf N] [-v]
                 [--lut look.cube] [--hdr pq|hlg] [--otio [file.otio]] [--format F] [--transparent] [--motion-blur N]
-                [--gl cpu|gpu]   WebGL for 3D (Three.js): cpu = same pixels everywhere, gpu = fast (default: off)
+                [--gl cpu|gpu]   WebGL for 3D (Three.js): cpu = same pixels per CPU type, gpu = fast (default: off)
   khepri verify <entry.ts|bundle-dir> [--samples N] [--save-diffs DIR] [--props JSON] [--gl cpu|gpu]
   khepri check  <entry|bundle-dir> [--size S] [--json] [--strict]   layout lint (overflow, clipping, tiny text, safe areas)
   khepri info   <entry|bundle-dir>                                 metadata as JSON

@@ -47,7 +47,8 @@ COMMANDS:
             --size <S>            Composition size: a label (9:16, 1080x1920), index, or `all`
             --transparent         Transparent background (prores, webm, gif, png)
             --gl <off|cpu|gpu>    WebGL for 3D (Three.js …): cpu = SwiftShader, identical pixels
-                                  everywhere; gpu = fast, pixels depend on the GPU [default: off]
+                                  per CPU architecture; gpu = fast, pixels depend on the GPU
+                                  [default: off]
         -v, --verbose             Show page console output
 
     check <BUNDLE_DIR>    Layout lint on sampled frames: text outside the frame or clipped,
