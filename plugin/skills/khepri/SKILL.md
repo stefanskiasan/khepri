@@ -83,6 +83,13 @@ Live preview for the human: `npx khepri studio src/video.tsx --open`.
   saw). `transferControlToOffscreen()` works. Not allowed (loud error):
   workers created during rendering, nested workers, MessagePorts or
   BroadcastChannel between page and workers, SharedWorker, Service Worker.
+- **3D:** build the scene in Blender (e.g. through a Blender MCP server),
+  save it in the project, set its frame rate to the composition's fps and
+  enable Film › Transparent for alpha. Then `npx khepri blender scene.blend
+  --fps 30 -o ring.mov` (MCP: `khepri_blender`) and
+  `import ring from './ring.mov'` → `<Video src={ring} fit="contain" />`.
+  Renders are cached; servers without a GPU need `--engine cycles`.
+  `khepri sequence <folder> --fps N` packs existing PNG/EXR frames.
 - Sizes must be even; `durationInFrames` must be a positive integer.
 
 ## 4. Minimal React composition

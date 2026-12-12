@@ -6,7 +6,8 @@ videos are written as code and rendered deterministically.
 - Entry: `{{ENTRY}}`
 - Skill: `.claude/skills/khepri/SKILL.md` (read it before editing the video)
 - MCP server `khepri` (see `.mcp.json`): `khepri_frame` shows you a frame as
-  an image, `khepri_check` finds layout problems, `khepri_render` renders.
+  an image, `khepri_check` finds layout problems, `khepri_render` renders,
+  `khepri_blender` turns a Blender scene into a clip for `<Video>`.
 
 Loop: edit → look at key frames → check → render to `out/`.
 

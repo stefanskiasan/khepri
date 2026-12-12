@@ -26,12 +26,18 @@ USAGE:
   khepri studio <entry> [--open]              live preview, scrubbing, props editing
   khepri cloud render <entry> --image <ref> [--chunks N] [-o out.mp4] [--namespace NS] [--context C]
                                               render segments on Kubernetes pods (kubectl), join locally
+  khepri blender <scene.blend> [-o clip.mov] [--fps N] [--frames A-B] [--engine eevee|cycles|workbench]
+                 [--device CPU|METAL|CUDA|OPTIX|HIP|ONEAPI] [--blender PATH] [--force]
+                                              render a Blender scene (your install) into a lossless clip for <Video>
+  khepri sequence <folder> --fps N [-o clip.mov]
+                                              pack PNG/JPEG/WebP/TIFF/EXR frames into a lossless clip for <Video>
   khepri mcp                                  MCP server (stdio) for AI agents, limited to the current folder
   khepri browser install|path
 
 Environment:
   KHEPRI_ENGINE   path to the khepri engine binary (otherwise downloaded and verified on first use)
   KHEPRI_FFMPEG   path to ffmpeg (otherwise taken from PATH)
+  KHEPRI_BLENDER  path to Blender (otherwise PATH and the usual install folders)
 `;
 
 async function runEngine(args: string[]): Promise<number> {
@@ -90,6 +96,12 @@ async function main(argv: string[]): Promise<number> {
       const { cloudRender, parseCloudArgs } = await import('./cloud.ts');
       const opts = parseCloudArgs(rest.slice(1));
       return await cloudRender(opts, await ready(), (e, o) => bundleAny(e, o));
+    }
+    case 'blender':
+    case 'sequence': {
+      const b = await import('./blender.ts');
+      await ensureFfmpeg();
+      return cmd === 'blender' ? await b.blender(b.parseBlenderArgs(rest)) : await b.sequence(b.parseSequenceArgs(rest));
     }
     case 'mcp': {
       const { serveMcp } = await import('./mcp.ts');

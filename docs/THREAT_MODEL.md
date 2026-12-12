@@ -101,7 +101,9 @@ workers (B5) or another isolated environment.
 | stdout corruption of the protocol | Downloads and installs log to stderr only |
 
 The MCP server has no tool that writes arbitrary files, runs shell commands or
-reaches the network; it renders, checks, verifies and inspects.
+reaches the network; it renders, checks, verifies and inspects. The one
+external program it can start besides the engine is the user's own Blender
+(`khepri_blender`, see B8).
 
 ### B3 — Local servers ↔ other web origins and local users (studio)
 
@@ -171,6 +173,24 @@ Static HTML/CSS without JavaScript, no third-party requests or trackers,
 self-hosted fonts, a restrictive Content-Security-Policy, deployed only from
 `main` by a pinned GitHub Pages workflow.
 
+### B8 — Khepri ↔ the user's Blender (3D clips)
+
+`khepri blender` and `khepri_blender` start a Blender the user installed;
+Khepri never downloads or bundles it.
+
+| Threat | Control |
+|---|---|
+| Python embedded in a `.blend` file (drivers, startup scripts) | Blender always runs with `-Y` (auto-run off, also if the user enabled it in preferences); Khepri itself passes no Python to Blender |
+| A scene reaching the network | `--offline-mode` on every run |
+| Option injection | Arguments are an array (no shell); engine, device, fps and frame range are validated against fixed lists and patterns; the scene path is one argument |
+| An agent choosing the executable | The MCP tool has no binary parameter; Blender comes from `KHEPRI_BLENDER`, `PATH` or the install folders |
+| Frames redirected to other files | Blender renders into a fresh private temporary folder; only regular files (no symlinks) are read back; the clip is written to an unpredictable temporary name and renamed over the target, never through a symlink |
+| FFmpeg interpreting file names or patterns | Frames are streamed to FFmpeg over stdin (`image2pipe`); FFmpeg opens no input path |
+
+Blender itself runs **outside** Khepri's sandbox with the user's rights and
+parses the `.blend` file natively. A malicious scene is not contained by
+Khepri; render scenes you trust (listed under known limitations).
+
 ## 5. Known limitations
 
 - **Determinism vs. history:** compositions that keep state across frames can
@@ -191,6 +211,10 @@ self-hosted fonts, a restrictive Content-Security-Policy, deployed only from
   engine re-checks that the LUT is a regular file and bounds what it reads.
   Defending against a concurrent local attacker with write access to the
   workspace is out of scope.
+- **Blender is not sandboxed by Khepri:** `khepri blender` runs the user's
+  Blender with their rights. Python auto-run and network are off, but a
+  crafted `.blend` that exploits Blender's own file parser is not contained.
+  Treat `.blend` files like any other program input you open yourself.
 - **Windows pipe handles:** while Chrome starts, its two pipe handles are
   briefly inheritable; another process the engine starts at that instant
   (e.g. FFmpeg in a parallel chunk) could inherit them. The effect is slower

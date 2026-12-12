@@ -110,6 +110,28 @@ jobs:
           lufs=$(ffmpeg -hide_banner -i react.mp4 -af ebur128 -f null - 2>&1 | grep -E '^\s+I:' | tail -1 | awk '{print $2}')
           echo "integrated loudness: $lufs LUFS"
           awk -v l="$lufs" 'BEGIN { exit !(l > -15 && l < -13) }'
+      - name: 3D from Blender (pinned Blender 5.3.0, Cycles on CPU)
+        env:
+          BLENDER_URL: https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz
+          BLENDER_SHA256: dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blender.tar.xz" "$BLENDER_URL"
+          echo "$BLENDER_SHA256  $RUNNER_TEMP/blender.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blender" && tar -xJf "$RUNNER_TEMP/blender.tar.xz" -C "$RUNNER_TEMP/blender" --strip-components=1
+          export KHEPRI_BLENDER="$RUNNER_TEMP/blender/blender"
+          npm run khepri -- blender examples/blender/scene.blend --engine cycles --device CPU --fps 30 -o examples/blender/ring.mov
+          # Unchanged scene and settings: served from the cache, no second render.
+          npm run khepri -- blender examples/blender/scene.blend --engine cycles --device CPU --fps 30 -o examples/blender/ring.mov 2>&1 | tee cached.log
+          grep -q "up to date" cached.log
+          test "$(ffprobe -v error -show_entries stream=pix_fmt -of csv=p=0 examples/blender/ring.mov)" = rgba
+          npm run khepri -- verify examples/blender/video.tsx
+          npm run khepri -- render examples/blender/video.tsx -o blender.mp4
+          frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 blender.mp4)
+          test "$frames" = "60" || { echo "expected 60 frames, got $frames"; exit 1; }
+          # A clip without sound must not break the audio mix (and adds no track).
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 blender.mp4)"
       - name: New-user flow (pack → init → render → check, all templates)
         run: |
           set -euo pipefail

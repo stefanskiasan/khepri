@@ -107,6 +107,40 @@ fn run(ffmpeg: &Path, args: &[String]) -> Result<String, EncodeError> {
     }
 }
 
+/// Whether `path` has at least one audio stream. A video without sound (a
+/// 3D render, a screen recording) is a valid `<Video>` and contributes nothing
+/// to the mix, so callers drop such clips before mixing.
+///
+/// # Errors
+/// ffprobe could not run or could not read the file.
+pub fn has_audio(ffprobe: &Path, path: &Path) -> Result<bool, EncodeError> {
+    let mut args: Vec<String> = vec![
+        "-v".into(),
+        "error".into(),
+        "-select_streams".into(),
+        "a".into(),
+        "-show_entries".into(),
+        "stream=index".into(),
+        "-of".into(),
+        "csv=p=0".into(),
+    ];
+    // ffprobe takes the input as the last argument; reuse the hardening.
+    let input = safe_input(path);
+    args.extend(input[..input.len() - 2].iter().cloned());
+    args.push(input[input.len() - 1].clone());
+    let out = Command::new(ffprobe)
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()?;
+    if !out.status.success() {
+        return Err(EncodeError::Failed {
+            status: out.status.to_string(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        });
+    }
+    Ok(!String::from_utf8_lossy(&out.stdout).trim().is_empty())
+}
+
 /// Mixes clips into a 48 kHz stereo float WAV of exactly `total` seconds.
 ///
 /// # Errors
@@ -321,5 +355,46 @@ mod tests {
         assert!((l.integrated + 23.54).abs() < 1e-9);
         assert!((l.offset - 0.02).abs() < 1e-9);
         assert!(normalize_filter(&l, Target::default()).contains("linear=true"));
+    }
+
+    /// Needs FFmpeg + ffprobe (KHEPRI_FFMPEG / PATH); skipped otherwise.
+    #[test]
+    fn silent_videos_are_recognized() {
+        let ffmpeg = std::env::var_os("KHEPRI_FFMPEG")
+            .map_or_else(|| PathBuf::from("ffmpeg"), PathBuf::from);
+        let Some(ffprobe) = khepri_encode::video::find_ffprobe(&ffmpeg) else {
+            eprintln!("skipped: no ffprobe");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("khepri-has-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, extra: &[&str]| {
+            let out = dir.join(name);
+            let mut args = vec![
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=32x32:d=0.2",
+            ];
+            args.extend_from_slice(extra);
+            args.extend(["-shortest", out.to_str().unwrap()]);
+            let ok = Command::new(&ffmpeg)
+                .args(&args)
+                .status()
+                .is_ok_and(|s| s.success());
+            ok.then_some(out)
+        };
+        let Some(silent) = make("silent.mp4", &[]) else {
+            eprintln!("skipped: ffmpeg could not make test media");
+            return;
+        };
+        let loud = make("loud.mp4", &["-f", "lavfi", "-i", "sine=d=0.2"]).unwrap();
+        assert!(!has_audio(&ffprobe, &silent).unwrap());
+        assert!(has_audio(&ffprobe, &loud).unwrap());
+        assert!(has_audio(&ffprobe, &dir.join("missing.mp4")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
