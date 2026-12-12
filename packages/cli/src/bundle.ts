@@ -22,6 +22,8 @@ const ASSET_EXTENSIONS = [
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg',
   '.mp4', '.webm', '.mov', '.mkv', '.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac',
   '.json5', '.txt', '.bin', '.wasm',
+  // 3D: self-contained glTF binaries, HDR environment maps, compressed textures.
+  '.glb', '.hdr', '.ktx2',
 ];
 
 /**

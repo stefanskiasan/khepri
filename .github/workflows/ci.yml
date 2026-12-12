@@ -110,6 +110,13 @@ jobs:
           lufs=$(ffmpeg -hide_banner -i react.mp4 -af ebur128 -f null - 2>&1 | grep -E '^\s+I:' | tail -1 | awk '{print $2}')
           echo "integrated loudness: $lufs LUFS"
           awk -v l="$lufs" 'BEGIN { exit !(l > -15 && l < -13) }'
+      # --gl cpu promises the same pixels on every machine: the expected hash
+      # was rendered on macOS arm64; Linux x64 and Windows (x64, ARM) must match.
+      - name: 3D in the browser (Three.js + glTF on SwiftShader, identical across machines)
+        run: |
+          npm run khepri -- verify examples/three/video.ts --gl cpu
+          npm run khepri -- render examples/three/video.ts --gl cpu --frames 45-45 --format png -o three-frames
+          node -e "const h = require('crypto').createHash('sha256').update(require('fs').readFileSync('three-frames/frame-000045.png')).digest('hex'); console.log(h); process.exit(h === 'f80cef15436e257e2a6163211d16e3f58ada3725054526e55866a6a266136c66' ? 0 : 1)"
       - name: 3D from Blender (pinned Blender 5.3.0, Cycles on CPU)
         env:
           BLENDER_URL: https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz
@@ -256,6 +263,13 @@ jobs:
           npm run khepri -- verify examples/hello/video.ts
           npm run khepri -- render examples/hello/video.ts -o hello.mp4 -j 4
           npm run khepri -- render examples/react/video.tsx -o react.mp4
+      # --gl cpu promises the same pixels on every machine: the expected hash
+      # was rendered on macOS arm64; Linux x64 and Windows (x64, ARM) must match.
+      - name: 3D in the browser (Three.js + glTF on SwiftShader, identical across machines)
+        run: |
+          npm run khepri -- verify examples/three/video.ts --gl cpu
+          npm run khepri -- render examples/three/video.ts --gl cpu --frames 45-45 --format png -o three-frames
+          node -e "const h = require('crypto').createHash('sha256').update(require('fs').readFileSync('three-frames/frame-000045.png')).digest('hex'); console.log(h); process.exit(h === 'f80cef15436e257e2a6163211d16e3f58ada3725054526e55866a6a266136c66' ? 0 : 1)"
       - name: Check output
         run: |
           ffprobe="$LOCALAPPDATA/khepri/cache/ffmpeg/$(node -p "require('./packages/cli/src/ffmpeg.json').release")/ffprobe.exe"

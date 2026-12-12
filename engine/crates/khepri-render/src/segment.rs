@@ -78,6 +78,7 @@ pub fn cache_key(
     let src = &opts.source;
     let options = json!({
         "props": src.props, "seed": src.seed, "size": src.size, "transparent": src.transparent,
+        "gl": src.gl.name(),
         "format": format!("{:?}", opts.format), "crf": opts.crf,
         "blur": opts.motion_blur.map(|b| [f64::from(b.samples), b.shutter]),
         "range": [range.start, range.end],

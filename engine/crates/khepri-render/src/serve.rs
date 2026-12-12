@@ -93,6 +93,8 @@ pub fn mime_for(path: &Path) -> &'static str {
         Some("wav") => "audio/wav",
         Some("ogg") => "audio/ogg",
         Some("wasm") => "application/wasm",
+        Some("glb") => "model/gltf-binary",
+        Some("ktx2") => "image/ktx2",
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }

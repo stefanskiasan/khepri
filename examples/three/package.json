@@ -1,0 +1,21 @@
+{
+  "name": "@khepri-video/example-three",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@khepri-video/core": "0.4.0",
+    "@khepri-video/vanilla": "0.4.0",
+    "three": "0.187.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0"
+  },
+  "scripts": {
+    "render": "khepri render video.ts --gl cpu -o three.mp4",
+    "verify": "khepri verify video.ts --gl cpu",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "license": "Apache-2.0"
+}

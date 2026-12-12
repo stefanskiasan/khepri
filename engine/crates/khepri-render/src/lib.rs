@@ -52,7 +52,18 @@ impl fmt::Display for RenderError {
         match self {
             Self::Bundle(m) => write!(f, "bundle error: {m}"),
             Self::Cdp(e) => write!(f, "{e}"),
-            Self::Page(m) => write!(f, "composition error: {m}"),
+            Self::Page(m) => {
+                write!(f, "composition error: {m}")?;
+                if m.contains("WebGL") || m.contains("webgl") {
+                    write!(
+                        f,
+                        "\nhint: WebGL is off unless you ask for it: render with --gl cpu \
+                         (SwiftShader, identical pixels on every machine) or --gl gpu (faster, \
+                         pixels depend on the GPU)"
+                    )?;
+                }
+                Ok(())
+            }
             Self::Encode(e) => write!(f, "{e}"),
             Self::Browser(m) | Self::Invalid(m) => write!(f, "{m}"),
         }
@@ -90,6 +101,8 @@ pub struct Source {
     pub size: Option<String>,
     /// Render on a transparent background (alpha formats only).
     pub transparent: bool,
+    /// WebGL in the page: off (default), SwiftShader on the CPU, or the GPU.
+    pub gl: khepri_browser::Gl,
 }
 
 impl Source {
@@ -833,6 +846,7 @@ pub fn render(
         root.clone(),
         src.verbose,
         Some(opts.ffmpeg.clone()),
+        src.gl,
     )?;
     let config = src.page_config();
     let ext = match opts.format {
@@ -1058,7 +1072,7 @@ pub fn check(
     min_font_px: f64,
 ) -> Result<CheckReport, RenderError> {
     let root = bundle_root(&src.bundle)?;
-    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone(), src.gl)?;
     let result = (|| {
         let page = engine.open_page(&src.page_config())?;
         let meta = page.meta().clone();
@@ -1104,7 +1118,7 @@ pub fn check(
 /// Browser or page failures.
 pub fn probe(src: &Source) -> Result<Meta, RenderError> {
     let root = bundle_root(&src.bundle)?;
-    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone(), src.gl)?;
     let meta = engine
         .open_page(&src.page_config())
         .map(|p| p.meta().clone());
@@ -1170,7 +1184,13 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let root = bundle_root(&src.bundle)?;
 
     // Pass A: ascending, then repeat the first frame.
-    let engine = Engine::start(&src.chrome, root.clone(), src.verbose, src.ffmpeg.clone())?;
+    let engine = Engine::start(
+        &src.chrome,
+        root.clone(),
+        src.verbose,
+        src.ffmpeg.clone(),
+        src.gl,
+    )?;
     let pass_a = (|| {
         let page = engine.open_page(&src.page_config())?;
         let meta = page.meta().clone();
@@ -1188,7 +1208,7 @@ pub fn verify(opts: &VerifyOptions) -> Result<VerifyReport, RenderError> {
     let (meta, frames, shots_a, repeat) = pass_a?;
 
     // Pass B: a fresh browser, descending order.
-    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone())?;
+    let engine = Engine::start(&src.chrome, root, src.verbose, src.ffmpeg.clone(), src.gl)?;
     let pass_b = (|| {
         let page = engine.open_page(&src.page_config())?;
         let mut shots = vec![Vec::new(); frames.len()];

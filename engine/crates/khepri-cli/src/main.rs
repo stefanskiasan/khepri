@@ -46,6 +46,8 @@ COMMANDS:
             --seed <TEXT>         Seed for Math.random/crypto in the page [default: khepri]
             --size <S>            Composition size: a label (9:16, 1080x1920), index, or `all`
             --transparent         Transparent background (prores, webm, gif, png)
+            --gl <off|cpu|gpu>    WebGL for 3D (Three.js …): cpu = SwiftShader, identical pixels
+                                  everywhere; gpu = fast, pixels depend on the GPU [default: off]
         -v, --verbose             Show page console output
 
     check <BUNDLE_DIR>    Layout lint on sampled frames: text outside the frame or clipped,
@@ -160,6 +162,7 @@ struct Common {
     verbose: bool,
     size: Option<String>,
     transparent: bool,
+    gl: khepri_browser::Gl,
 }
 
 impl Common {
@@ -185,6 +188,11 @@ impl Common {
                 self.size = Some(parser.value().map_err(err)?.to_string_lossy().into_owned());
             }
             Arg::Long(l) if l == "transparent" => self.transparent = true,
+            Arg::Long(l) if l == "gl" => {
+                let v = parser.value().map_err(err)?.to_string_lossy().into_owned();
+                self.gl = khepri_browser::Gl::parse(&v)
+                    .ok_or_else(|| format!("--gl must be off, cpu or gpu (got {v:?})"))?;
+            }
             Arg::Short('v') => self.verbose = true,
             Arg::Long(l) if l == "verbose" => self.verbose = true,
             Arg::Value(v) if self.bundle.is_none() => self.bundle = Some(PathBuf::from(v)),
@@ -213,6 +221,7 @@ impl Common {
             ffmpeg: khepri_encode::find_ffmpeg(),
             size: self.size,
             transparent: self.transparent,
+            gl: self.gl,
         })
     }
 }
