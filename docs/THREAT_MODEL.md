@@ -75,6 +75,7 @@ pinned and updatable, but do not fix them).
 
 | Threat | Control | Where |
 |---|---|---|
+| Attack surface of the 3D APIs (WebGL/WebGPU, GPU drivers, SwiftShader's shader compiler) | Off by default (`--disable-3d-apis`); only `--gl cpu` (SwiftShader) or `--gl gpu` turns WebGL on, per render, never from composition code. Every mode keeps the GPU process and renderer sandboxed | `launch.rs` (`Gl`, tested), `workers.rs` (off by default, tested) |
 | Escape from the renderer process | Chrome's sandbox is always on; flags that weaken it (`--no-sandbox`, `--disable-web-security`, `--single-process`, …) are refused even when requested | `khepri-browser/src/launch.rs` (`FORBIDDEN_FLAGS`, tested) |
 | Network access, SSRF, data exfiltration | Every request is answered by the engine via CDP `Fetch`, only from files inside the bundle; DNS and proxy are black-holed as a second layer; documents get `connect-src 'self'`; blocked requests are reported | `khepri-render/src/serve.rs`, `page.rs`, launch flags |
 | Reading files outside the bundle | Paths are percent-decoded, `..`/absolute/backslash segments refused, canonicalized, symlinks out of the bundle refused | `serve.rs::resolve` (tested, incl. symlink test) |
@@ -211,6 +212,12 @@ Khepri; render scenes you trust (listed under known limitations).
   engine re-checks that the LUT is a regular file and bounds what it reads.
   Defending against a concurrent local attacker with write access to the
   workspace is out of scope.
+- **WebGL when turned on:** `--gl cpu` uses SwiftShader, which Chrome calls
+  "unsafe" as a fallback for arbitrary websites because its shader compiler
+  adds attack surface; `--gl gpu` exposes the GPU driver. Both stay inside
+  Chrome's GPU-process sandbox. Only turn WebGL on for compositions you
+  would render anyway; for untrusted code at scale use the isolated
+  Kubernetes workers.
 - **Blender is not sandboxed by Khepri:** `khepri blender` runs the user's
   Blender with their rights. Python auto-run and network are off, but a
   crafted `.blend` that exploits Blender's own file parser is not contained.

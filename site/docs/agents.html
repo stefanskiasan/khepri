@@ -46,7 +46,7 @@
 
     <h2 id="tools">MCP tools</h2>
     <div class="table-wrap"><table><thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>khepri_info</code></td><td>fps, duration, size and all offered sizes</td></tr><tr><td><code>khepri_frame</code></td><td>renders one frame and returns it <strong>as an image</strong>, so the agent can see its work</td></tr><tr><td><code>khepri_check</code></td><td>layout lint as JSON: offscreen and clipped text, tiny text, 9:16 safe areas</td></tr><tr><td><code>khepri_verify</code></td><td>proves determinism: two fresh browsers, opposite orders, pixel hashes</td></tr><tr><td><code>khepri_render</code></td><td>renders a file: mp4, mov (ProRes alpha), webm (alpha), gif or a PNG directory</td></tr><tr><td><code>khepri_blender</code></td><td>renders a <code>.blend</code> scene with your Blender into a lossless clip for <code>&lt;Video&gt;</code> (cached); pair it with a Blender MCP server to let the agent build the scene</td></tr><tr><td><code>khepri_sequence</code></td><td>packs a folder of numbered PNG/JPEG/WebP/TIFF/EXR frames into a clip</td></tr></tbody></table></div>
-    <p><code>props</code> and <code>size</code> (for example <code>"9:16"</code>) work with every tool.</p>
+    <p><code>props</code> and <code>size</code> (for example <code>"9:16"</code>) work with every tool. <code>gl</code> (<code>"cpu"</code> or <code>"gpu"</code>) turns on WebGL for Three.js scenes; it is off by default.</p>
 
     <h2 id="loop">The loop</h2>
     <ol>
