@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const REPO = 'stefanskiasan/khepri';
+const REPO = 'theaisecurityarchitect/khepri';
 const PACKAGES = ['core', 'vanilla', 'react', 'html', 'fonts', 'player', 'cli', 'create-khepri'];
 
 const { values } = parseArgs({

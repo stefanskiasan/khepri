@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "description": "Make videos with code using Khepri: authoring skill + MCP server (see frames, lint layouts, render).",
   "author": { "name": "The Khepri Authors" },
-  "homepage": "https://github.com/stefanskiasan/khepri",
-  "repository": "https://github.com/stefanskiasan/khepri",
+  "homepage": "https://github.com/theaisecurityarchitect/khepri",
+  "repository": "https://github.com/theaisecurityarchitect/khepri",
   "license": "Apache-2.0"
 }

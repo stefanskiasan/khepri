@@ -13,7 +13,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
-REPO=stefanskiasan/khepri
+REPO=theaisecurityarchitect/khepri
 VERSION=$(node -p "require('$ROOT/packages/cli/package.json').version")
 ENGINE=""
 PLATFORM=linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')

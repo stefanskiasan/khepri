@@ -23,7 +23,7 @@ import { createWriteStream, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 
-export const DEFAULT_IMAGE = 'ghcr.io/stefanskiasan/khepri-worker';
+export const DEFAULT_IMAGE = 'ghcr.io/theaisecurityarchitect/khepri-worker';
 const WORKER = '/opt/khepri/khepri';
 const MAX_SEGMENT_BYTES = 8 * 1024 ** 3;
 /** Everything all pods of one run may send back together. */

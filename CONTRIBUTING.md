@@ -5,7 +5,7 @@ write, so correctness, determinism and security are features, not chores.
 This guide explains how to set up, what we expect from a change, and how
 review works.
 
-- Questions, bugs and ideas: [GitHub issues](https://github.com/stefanskiasan/khepri/issues)
+- Questions, bugs and ideas: [GitHub issues](https://github.com/theaisecurityarchitect/khepri/issues)
 - Security problems: **never in a public issue** — see [SECURITY.md](SECURITY.md)
 - Behaviour: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
@@ -37,7 +37,7 @@ review works.
 Requirements: Node ≥ 22.18, a stable Rust toolchain (rustup), Git.
 
 ```sh
-git clone https://github.com/stefanskiasan/khepri && cd khepri
+git clone https://github.com/theaisecurityarchitect/khepri && cd khepri
 npm ci --ignore-scripts
 cargo build --release --manifest-path engine/Cargo.toml
 npm run khepri -- render examples/hello/video.ts -o out/hello.mp4   # downloads the pinned browser + FFmpeg once

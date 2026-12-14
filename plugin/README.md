@@ -1,7 +1,7 @@
 # Khepri plugin for Claude Code
 
 ```
-/plugin marketplace add stefanskiasan/khepri
+/plugin marketplace add theaisecurityarchitect/khepri
 /plugin install khepri@khepri
 ```
 

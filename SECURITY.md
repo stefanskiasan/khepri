@@ -78,7 +78,7 @@ Kubernetes nodes use `cloud/apparmor-khepri` instead (see cloud/README.md).
   approval in the protected `npm` environment. Every npm package carries an
   npm provenance attestation.
 - Release assets (engines, tarballs, SBOMs) carry Sigstore-signed build
-  provenance: `gh attestation verify <file> --repo stefanskiasan/khepri`.
+  provenance: `gh attestation verify <file> --repo theaisecurityarchitect/khepri`.
 - Each release ships CycloneDX SBOMs for the npm packages and the engine.
 - The only `unsafe` Rust is one documented Win32 call (making a pipe handle
   inheritable for Chrome on Windows); all other crates forbid `unsafe`.

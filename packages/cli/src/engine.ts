@@ -19,7 +19,7 @@ import PINNED_FFMPEG from './ffmpeg.json' with { type: 'json' };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXE = process.platform === 'win32' ? 'khepri.exe' : 'khepri';
-export const REPO = 'stefanskiasan/khepri';
+export const REPO = 'theaisecurityarchitect/khepri';
 
 /** This package's version (src/ and dist/ both sit next to package.json). */
 export const VERSION: string = (JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8')) as { version: string }).version;
