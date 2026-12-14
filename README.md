@@ -6,7 +6,7 @@
 
 **Deterministic, secure-by-default programmatic video. Apache-2.0.**
 
-**[Documentation & gallery →](https://stefanskiasan.github.io/khepri/)**
+**[Documentation & gallery →](https://theaisecurityarchitect.github.io/khepri/)**
 
 > *Khepri* — the Egyptian scarab god who rolls the sun across the sky, frame by frame.
 
@@ -30,7 +30,7 @@ npm run render     # → out/video.mp4
 
 The engine, a pinned headless browser and a static FFmpeg download on first
 use and are verified by SHA-256 before they run (FFmpeg is GPL and runs as a
-separate program; sources are in its [release](https://github.com/stefanskiasan/khepri/releases/tag/ffmpeg-9.1-khepri1).
+separate program; sources are in its [release](https://github.com/theaisecurityarchitect/khepri/releases/tag/ffmpeg-9.1-khepri1).
 Set `KHEPRI_FFMPEG` to use your own). Templates: `--template react` (default),
 `html`, `vanilla`, or a ready-made video to adapt: `captions` (vertical clip
 with word-by-word captions), `promo` (15-second product promo, 16:9 + 9:16),
@@ -55,7 +55,7 @@ found by `khepri check` and renders the file.
 To have Khepri available in every project, install the plugin:
 
 ```
-/plugin marketplace add stefanskiasan/khepri
+/plugin marketplace add theaisecurityarchitect/khepri
 /plugin install khepri@khepri
 ```
 

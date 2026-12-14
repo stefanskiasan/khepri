@@ -16,7 +16,7 @@
 <header class="site-header">
   <div class="wrap">
     <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="26" height="26">Khepri</a>
-    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/stefanskiasan/khepri">GitHub</a></nav>
+    <nav class="site-nav" aria-label="Main"><a href="../index.html">Home</a><a href="../docs/index.html" aria-current="page">Docs</a><a href="../gallery.html">Gallery</a><a href="https://github.com/theaisecurityarchitect/khepri">GitHub</a></nav>
   </div>
 </header>
 <div class="wrap docs">
@@ -45,7 +45,7 @@
       <li>New dependency versions must be at least 7 days old.</li>
       <li>CI actions are pinned to commit SHAs and CI tokens are read-only. Every commit runs <code>cargo deny</code>, <code>npm audit</code> and <code>zizmor</code> for the workflows.</li>
       <li>Releases are built only by GitHub Actions from a protected tag and published to npm through Trusted Publishing (OIDC, no stored token) after a maintainer's approval. Every npm package carries a provenance attestation.</li>
-      <li>Release assets carry Sigstore-signed build provenance (<code>gh attestation verify &lt;file&gt; --repo stefanskiasan/khepri</code>) and ship with CycloneDX SBOMs.</li>
+      <li>Release assets carry Sigstore-signed build provenance (<code>gh attestation verify &lt;file&gt; --repo theaisecurityarchitect/khepri</code>) and ship with CycloneDX SBOMs.</li>
       <li>The only <code>unsafe</code> Rust is one documented Win32 call; all other crates forbid <code>unsafe</code>.</li>
     </ul>
 
@@ -53,15 +53,15 @@
     <p>Plain HTML and CSS with no JavaScript, served with a strict Content Security Policy. Fonts, images and videos are self-hosted; there are no trackers, analytics or third-party requests.</p>
 
     <h2 id="report">Reporting a vulnerability</h2>
-    <p>Please do not open a public issue. Use GitHub's private vulnerability reporting: the <a href="https://github.com/stefanskiasan/khepri/security">Security tab</a> of the repository, then "Report a vulnerability". Reports are acknowledged within 72 hours.</p>
+    <p>Please do not open a public issue. Use GitHub's private vulnerability reporting: the <a href="https://github.com/theaisecurityarchitect/khepri/security">Security tab</a> of the repository, then "Report a vulnerability". Reports are acknowledged within 72 hours.</p>
 
     <nav class="pager" aria-label="Previous and next page"><a href="agents.html">← Claude Code &amp; MCP</a><span></span></nav>
   </main>
 </div>
 <footer class="site-footer">
   <div class="wrap">
-    <p>Khepri is open source under the <a href="https://github.com/stefanskiasan/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
-    <p><a href="https://github.com/stefanskiasan/khepri">Source</a> · <a href="https://github.com/stefanskiasan/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
+    <p>Khepri is open source under the <a href="https://github.com/theaisecurityarchitect/khepri/blob/main/LICENSE">Apache-2.0 license</a>. No telemetry, no trackers on this site.</p>
+    <p><a href="https://github.com/theaisecurityarchitect/khepri">Source</a> · <a href="https://github.com/theaisecurityarchitect/khepri/blob/main/SECURITY.md">Security policy</a> · <a href="https://www.npmjs.com/org/khepri-video">npm</a></p>
   </div>
 </footer>
 </body>

@@ -1,6 +1,6 @@
 # Agent guide
 
-This is a [Khepri](https://github.com/stefanskiasan/khepri) video project:
+This is a [Khepri](https://github.com/theaisecurityarchitect/khepri) video project:
 videos are written as code and rendered deterministically.
 
 - Entry: `{{ENTRY}}`
